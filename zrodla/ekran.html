@@ -37,6 +37,17 @@ body.hidecur{cursor:none}
 .msg p{font-size:clamp(16px,1.6vw,28px);color:var(--muted);margin:1vh 0}
 .pin input{font:600 clamp(40px,6vw,96px)/1 var(--sans);letter-spacing:.3em;text-align:center;width:6ch;padding:1vh 1vw;border-radius:16px;border:2px solid var(--gold);background:#1a121c;color:var(--gold2)}
 .pin button{display:block;margin:3vh auto 0;font:600 clamp(18px,2vw,32px)/1 var(--sans);padding:1.6vh 3vw;border-radius:999px;border:0;background:var(--gold);color:#2A1D22;cursor:pointer}
+.vsub{position:absolute;left:0;right:0;bottom:7.5vh;display:flex;justify-content:center;padding:0 8vw;pointer-events:none;z-index:7}
+.vsub span{font:500 clamp(18px,3.4vh,66px)/1.32 var(--sans);color:#fff;background:rgba(18,18,20,.74);padding:.16em .6em .2em;border-radius:.34em;text-align:center;white-space:pre-line}
+.fr{display:inline-flex;flex-direction:column;align-items:center;background:#fbf8f1;padding:1.6vh 1.6vh 0;box-shadow:0 14px 40px rgba(0,0,0,.55);max-width:46%}
+.L .media:not(.pair) .fr{max-width:88vw}
+.fr img{max-height:72vh!important;max-width:100%!important;display:block}
+.fr .f1{font:italic 500 clamp(20px,3.4vh,60px)/1.1 var(--serif);color:#5a4430;margin:1.4vh 0 .4vh}
+.fr .f2{font:400 clamp(11px,1.5vh,26px)/1.2 var(--sans);color:#8c7b6a;margin:0 0 1.6vh}
+.tag{position:absolute;z-index:6;font:500 clamp(12px,1.45vw,28px)/1.2 var(--sans);color:rgba(255,255,255,.9);background:rgba(0,0,0,.38);padding:.28em .8em;border-radius:999px}
+.tag[data-pos=br]{right:3vw;bottom:4vh}.tag[data-pos=bl]{left:3vw;bottom:9vh}.tag[data-pos=tr]{right:3vw;top:4vh}.tag[data-pos=tl]{left:3vw;top:4vh}
+.card .sub2{font:400 clamp(16px,2vw,34px)/1.3 var(--sans);color:var(--text)}
+.card .fact{font:italic 400 clamp(17px,1.9vw,36px)/1.4 var(--serif);color:var(--text);max-width:62ch;opacity:.92}
 #ytm{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;overflow:hidden}
 </style>
 <link rel="stylesheet" href="lib/motywy.css">
@@ -44,6 +55,8 @@ body.hidecur{cursor:none}
 <body>
 <div class="L" id="A"></div><div class="L" id="B"></div>
 <div class="cap" id="cap"></div>
+<div class="vsub" id="vsub" hidden><span></span></div>
+<div class="tag" id="tag" hidden></div>
 <div class="ann" id="ann" hidden><div id="annT"></div></div>
 <div class="btns" id="btns"><button id="snd" title="Dźwięk na tym urządzeniu">🔊 Dźwięk: wł.</button><button id="fs" title="Pełny ekran">⛶ Pełny ekran</button></div>
 <div class="tap" id="tap" hidden><div><b>Dotknij ekranu</b><p>Włączy się dźwięk pokazu — muzyka i filmy — oraz pełny ekran.</p></div></div>
@@ -74,6 +87,7 @@ function unlock() {
   if (video) { video.muted = !soundOn() || video._mute; video.play().catch(() => { }); }
   try { (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen || (() => { })).call(document.documentElement); } catch { }
   if (lastState) render(lastState);
+  wake();
 }
 $('#tap').addEventListener('click', () => { unlock(); kick(); blocked(false); });
 // ---- dźwięki ogłoszeń (jak na laptopie): gong przy przerwie, fanfara przy torcie, dzwonek przy reszcie
@@ -223,7 +237,7 @@ function music(m) {
       const st = MU.yt.getPlayerState();
       if (play && st !== 1 && st !== 3) MU.yt.playVideo();
       if (!play && (st === 1 || st === 3)) MU.yt.pauseVideo();
-      if (play && st === 1 && Math.abs((MU.yt.getCurrentTime() || 0) - target) > 3) MU.yt.seekTo(target, true);
+      if (play && st === 1 && Math.abs((MU.yt.getCurrentTime() || 0) - target) > 2) MU.yt.seekTo(target, true);
       // gra, ale wyciszony (przeglądarka nie pozwoliła na dźwięk): próba włączenia dźwięku, potem prośba o dotknięcie
       const muted = play && st === 1 && ytMuted();
       if (muted) {
@@ -241,7 +255,7 @@ function music(m) {
   a.volume = Math.max(0, Math.min(1, m.vol || 0));
   if (play && a.paused) a.play().catch(() => { });
   if (!play && !a.paused) a.pause();
-  if (play && m.src === 'file' && a.readyState >= 1 && Math.abs(a.currentTime - ((m.t || 0) + 0.3)) > 3) { try { a.currentTime = (m.t || 0) + 0.5; } catch { } }
+  if (play && m.src === 'file' && a.readyState >= 1 && Math.abs(a.currentTime - ((m.t || 0) + 0.3)) > 1.5) { try { a.currentTime = (m.t || 0) + 0.5; } catch { } }
   if (MU.status !== 'err') MU.status = !play ? 'off' : !a.paused ? 'ok' : MU.blocked ? 'blocked' : 'load';
   watch(!a.paused);
 }
@@ -271,24 +285,32 @@ function render(st) {
   const an = $('#ann'), at = st.ann || st.wish || ''; an.hidden = !at; an.classList.toggle('brk', st.ann ? !!st.annBrk : !!st.wishCard); $('#annT').textContent = at;
   music(st.on ? st.mus : null);
   const c = st.cast;
-  if (!st.on || !c) {
+  if (!st.on || !c) { $('#tag').hidden = true;
     if (shown !== 'idle') { shown = 'idle'; swap(L => { L.classList.add('cardL'); L.innerHTML = '<div class="card"><div class="title">Pokazy</div><div class="rule"></div><div class="sub">Połączono ✓ — pokaz zacznie się po uruchomieniu na laptopie</div></div>'; }); $('#cap').textContent = ''; }
     return;
   }
   const sig = c.keys ? c.keys.join('+') : 'card:' + (c.card && c.card.title);
   if (sig !== shown) {
     shown = sig;
-    if (c.card) swap(L => { L.classList.add('cardL'); L.innerHTML = '<div class="card"><div class="sub"></div><div class="title"></div><div class="rule"></div></div>'; L.querySelector('.sub').textContent = c.card.sub || ''; L.querySelector('.title').textContent = c.card.title || ''; });
+    if (c.card) swap(L => { L.classList.add('cardL'); L.innerHTML = '<div class="card"><div class="sub"></div><div class="title"></div><div class="rule"></div><div class="sub2"></div><div class="fact"></div></div>'; L.querySelector('.sub').textContent = c.card.sub || ''; L.querySelector('.title').textContent = c.card.title || ''; L.querySelector('.sub2').textContent = c.card.sub2 || ''; L.querySelector('.fact').textContent = c.card.fact || ''; for (const x of L.querySelectorAll('.sub,.sub2,.fact')) if (!x.textContent) x.hidden = true; });
     else swap(L => {
       const bg = document.createElement('div'); bg.className = 'bg'; L.append(bg);
       const m = document.createElement('div'); m.className = 'media' + (c.keys.length > 1 ? ' pair' : ''); L.append(m);
       c.keys.forEach((k, i) => {
         if (c.kinds[i] === 'video') { const v = document.createElement('video'); retry(v, () => media(k)); v.src = media(k); v.playsInline = true; v._mute = !!(c.mutes && c.mutes[i]); v.muted = !soundOn() || v._mute; v.preload = 'auto'; m.append(v); video = v; bg.style.background = '#000'; }
-        else { const im = document.createElement('img'); retry(im, () => media(k, 'disp')); im.src = media(k, 'disp'); if (c.rots && c.rots[i]) im.style.transform = `rotate(${c.rots[i]}deg)`; m.append(im); if (i === 0) bg.style.backgroundImage = `url("${media(k, 'disp')}")`; }
+        else {
+          const im = document.createElement('img'); retry(im, () => media(k, 'disp')); im.src = media(k, 'disp');
+          const fr = c.frs && c.frs[i];
+          if (fr) { const w = document.createElement('div'); w.className = 'fr'; const a = document.createElement('div'); a.className = 'f1'; a.textContent = fr.l1 || ''; const b2 = document.createElement('div'); b2.className = 'f2'; b2.textContent = fr.l2 || ''; w.append(im, a, b2); m.append(w); }
+          else { if (c.rots && c.rots[i]) im.style.transform = `rotate(${c.rots[i]}deg)`; m.append(im); }
+          if (i === 0) bg.style.backgroundImage = `url("${media(k, 'disp')}")`;
+        }
       });
     });
   }
-  $('#cap').textContent = c.cap || '';
+  $('#cap').textContent = c.frs && c.frs.length === 1 && c.frs[0] ? '' : (c.cap || '');
+  const tg = $('#tag'); tg.textContent = c.tag || ''; tg.hidden = !c.tag; tg.dataset.pos = c.tagPos || 'br';
+  for (const k of c.nx || []) if (!PRE.has(k)) { PRE.add(k); const im = new Image(); im.src = media(k, 'disp'); if (PRE.size > 60) PRE.clear(); }
   if (video) {
     const vi = c.kinds ? c.kinds.indexOf('video') : -1;
     video._mute = !!(c.mutes && c.mutes[vi]); video.muted = !soundOn() || video._mute;
@@ -299,6 +321,18 @@ function render(st) {
     if (typeof st.vt === 'number' && video.readyState >= 1 && Math.abs(video.currentTime - (st.vt + 0.3 * vr)) > 1.5 * vr) { try { video.currentTime = st.vt + 0.3 * vr; } catch { } }
   }
 }
+// napisy w filmach — w rytmie filmu
+const PRE = new Set();
+setInterval(() => {
+  const el = $('#vsub'), c = lastState && lastState.on && lastState.cast;
+  let txt = '';
+  if (video && c && c.subs && c.kinds) { const vi = c.kinds.indexOf('video'), L = vi >= 0 && c.subs[vi]; if (L) { const t = video.currentTime, q = L.find(x => t >= x[0] && t < x[1]); if (q) txt = q[2]; } }
+  if (el.firstChild.textContent !== txt) el.firstChild.textContent = txt; el.hidden = !txt;
+}, 100);
+// ekran nie gaśnie (Stick, tablet, laptop) — wygaszacz nie przerwie pokazu
+let WL = null;
+async function wake() { try { if (navigator.wakeLock && (!WL || WL.released)) WL = await navigator.wakeLock.request('screen'); } catch { } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
 async function loop() {
   if (!key) { pinScreen(); return; }
   try {
@@ -308,7 +342,7 @@ async function loop() {
     if (d.offline) msg('<div><b>Laptop nie odpowiada</b><p>Sprawdź, czy program Pokazy jest uruchomiony.</p></div>');
     else render(d.state || {});
   } catch { if (Date.now() - lastOk > 10000) msg('<div><b>Brak połączenia</b><p>Urządzenie i laptop muszą być w tej samej sieci Wi-Fi.</p></div>'); }
-  setTimeout(loop, 700);
+  setTimeout(loop, 450);
 }
 function poke() { $('#btns').classList.add('show'); document.body.classList.remove('hidecur'); clearTimeout(window._bt); window._bt = setTimeout(() => { $('#btns').classList.remove('show'); document.body.classList.add('hidecur'); }, 3500); }
 document.addEventListener('pointerdown', () => { unlock(); kick(); poke(); }, true);

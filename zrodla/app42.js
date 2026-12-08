@@ -180,20 +180,3 @@ qsGet = function (k) { return k === 'placeCards' ? pcOn() : qsGetPC(k); };
 const qsSetPC = qsSet;
 qsSet = function (k, v) { if (k === 'placeCards') { const c = $('#sPlaceCards'); if (c) c.checked = !!v; PLC.pauseUntil = 0; } return qsSetPC(k, v); };
 
-// start
-Hist.last = JSON.stringify(O);
-bindSettings();
-bindExtraSettings();
-renderSidebar();
-renderTimeline();
-renderHeader();
-renderReopen();
-updUndoUI();
-updMVUI();
-updGReqUI();
-updProjUI();
-updGPUI();
-for (const P of Picker.inst) Picker.render(P);
-if (location.protocol === 'file:') $('#fileWarn').hidden = false;
-Remote.init();
-if (!NATIVE) offerRecovery();

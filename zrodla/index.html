@@ -283,6 +283,17 @@ body.dragging main{outline:2px dashed var(--gold);outline-offset:-12px}
 .pcrow{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .pcrow.off{opacity:.55}
 .pcrow textarea{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);resize:vertical}
+/* podpis źródła */
+.srctag{position:absolute;z-index:6;pointer-events:none;font:500 clamp(12px,1.45vw,28px)/1.2 Jost,system-ui,sans-serif;letter-spacing:.03em;color:rgba(255,255,255,.9);background:rgba(0,0,0,.38);padding:.28em .8em;border-radius:999px;text-shadow:0 1px 6px rgba(0,0,0,.6);transition:opacity .4s}
+.srctag[data-pos=br]{right:3vw;bottom:3.4vh}
+#show:has(.nowplay.on) .srctag[data-pos=br],#show.qron .srctag[data-pos=br]{opacity:0}
+#show.ui .srctag[data-pos=br]{bottom:170px}.srctag[data-pos=bl]{left:3vw;bottom:3.4vh}.srctag[data-pos=tr]{right:3vw;top:3.4vh}.srctag[data-pos=tl]{left:3vw;top:3.4vh}
+.strow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.strow .stn{display:grid;min-width:0}.strow .stn b{font-weight:500;overflow-wrap:anywhere}.strow .stn small{color:var(--muted);font-size:12px}
+.strow input{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);min-width:0}
+/* drugi pokój */
+.r2steps{display:grid;gap:10px;padding-left:22px;margin:8px 0}.r2steps li{line-height:1.45}
+.r2list{display:grid;gap:4px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}.r2dev{margin:0}
 /* zapasowy odtwarzacz */
 .peerbar{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:60;display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:calc(100vw - 24px);font-size:14px}
 .peerbar[data-st=ok]{border-color:var(--sage,#8FD3B6)}.peerbar[data-st=bad]{border-color:#e0675a;background:#4a2422;animation:pulse 1.2s infinite}
@@ -935,6 +946,9 @@ body.showing #yt-holder{z-index:99}
         <label class="chk"><input type="checkbox" id="sPoi"> <span>Nazwa obiektu w rogu zdjęcia — sala, kościół, restauracja, zabytek (z GPS i mapy OpenStreetMap). Np. „Dworek Pod Lipami · 14:05”, a pod spodem miejscowość</span></label>
         <p class="hint" id="poiInfo"></p>
         <label class="chk"><input type="checkbox" id="sCapDay"> <span>Nazwa dnia / części w rogu zdjęcia (np. „Sobota, 31 października”, „Wesele”)</span></label>
+        <label class="chk"><input type="checkbox" id="sSrcTag"> <span>🏷 Podpis źródła w rogu zdjęcia — np. „Archiwum własne” przy Twoich zdjęciach, gdy w pokazie są też zdjęcia od fotografa. Wpisz podpis przy wybranych folderach (puste — bez podpisu):</span></label>
+        <div class="hops" id="srcTagBox"><label class="field"><span>Gdzie na ekranie</span><select id="sSrcTagPos"><option value="br">na dole po prawej</option><option value="bl">na dole po lewej (nad godziną)</option><option value="tr">u góry po prawej</option><option value="tl">u góry po lewej</option></select></label><div class="hops" id="srcTagList" style="margin-left:0"></div>
+          <datalist id="srcTagSugg"><option value="Archiwum własne"><option value="Materiały własne"><option value="Zdjęcia rodziny"><option value="Zdjęcia gości"><option value="Fotograf"><option value="Zdjęcia: "></datalist></div>
         <label class="chk"><input type="checkbox" id="sDayMaps"> <span>Mapa z przebytą trasą na planszy każdego dnia / części</span></label>
         <label class="chk"><input type="checkbox" id="sTravel"> <span>🚗 Animowany przejazd na mapie, gdy zdjęcia przenoszą się w inne miejsce (np. Florencja → Rzym) — samochód, autobus, pociąg, samolot…</span></label>
         <div class="hops" id="travelList" hidden></div>
