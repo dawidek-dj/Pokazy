@@ -291,6 +291,10 @@ body.dragging main{outline:2px dashed var(--gold);outline-offset:-12px}
 .strow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .strow .stn{display:grid;min-width:0}.strow .stn b{font-weight:500;overflow-wrap:anywhere}.strow .stn small{color:var(--muted);font-size:12px}
 .strow input{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);min-width:0}
+/* łączenie pokazów */
+.mgl{display:grid;gap:6px;max-height:34vh;overflow:auto}
+.mgrow{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);align-items:flex-start}
+.mgrow span{display:grid}.mgrow small{color:var(--muted);font-size:12px}
 /* drugi pokój */
 .r2steps{display:grid;gap:10px;padding-left:22px;margin:8px 0}.r2steps li{line-height:1.45}
 .r2list{display:grid;gap:4px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}.r2dev{margin:0}

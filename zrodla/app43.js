@@ -149,6 +149,118 @@ heartbeat(() => {
   p.textContent = n ? `📺 drugi pokój ✓${n > 1 ? ' ×' + n : ''}` : '📺 drugi pokój';
 });
 
+
+/* =========================================================
+   Połącz pokazy w nowy: np. „moje + od gości” i „od fotografa” → jeden nowy pokaz z wybranymi materiałami.
+   Stare pokazy zostają bez zmian. Pliki na dysku nie są kopiowane — nowy pokaz korzysta z tych samych folderów.
+   ========================================================= */
+function projGet(id, k, d) { const pre = id === 'default' ? 'pw.' : `pw.p_${id}.`; try { const v = localStorage.getItem(pre + k); return v == null ? d : JSON.parse(v); } catch { return d; } }
+async function projMerge(ids, mainId, name, mode) {
+  const order = [...ids.filter(i => i !== mainId), mainId];   // pokaz główny na końcu — jego ustawienia wygrywają
+  const main = projList().find(p => p.id === mainId) || {};
+  const S2 = { ...projGet(mainId, 'settings', {}) };
+  // ustawienia przypisane do folderów i miejsc — z wszystkich pokazów
+  for (const id of order) {
+    const s = projGet(id, 'settings', {});
+    for (const k of ['srcTags', 'hops', 'pcards']) if (s[k]) S2[k] = { ...(S2[k] || {}), ...s[k] };
+    if (s.hopsX && id !== mainId) S2.hopsX = [...(S2.hopsX || []), ...s.hopsX.filter(x => !(S2.hopsX || []).some(y => y.id === x.id))];
+  }
+  const s0 = projGet(mainId, 'settings', {}); for (const k of ['srcTags', 'hops', 'pcards']) if (s0[k]) S2[k] = { ...S2[k], ...s0[k] };
+  const O2 = {}, OFF2 = {}, GF = {}, folders = [], wishes = [];
+  let music = '';
+  for (const id of order) {
+    for (const [k, v] of Object.entries(projGet(id, 'overrides', {}))) O2[k] = { ...(O2[k] || {}), ...v };
+    Object.assign(OFF2, projGet(id, 'offsets', {}));
+    Object.assign(GF, projGet(id, 'guestFrom', {}));
+    for (const f of projGet(id, 'folders', [])) if (f && f.dir && !folders.some(x => x.dir === f.dir)) folders.push(f);
+    for (const w of projGet(id, 'wishes', [])) if (!wishes.some(x => x.id === w.id)) wishes.push(w);
+    const m = projGet(id, 'musicFolder', ''); if (m && (id === mainId || !music)) music = m;
+  }
+  if (mode === 'fav' || mode === 'none') S2.mergeInit = mode; else delete S2.mergeInit;
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pre = `pw.p_${id}.`;
+  const l = projList(); l.push({ id, name: name || 'Połączony pokaz', type: main.type || 'inne', created: Date.now() }); LSG.set('projects', l);
+  try {
+    localStorage.setItem(pre + 'settings', JSON.stringify(S2));
+    localStorage.setItem(pre + 'overrides', JSON.stringify(O2));
+    localStorage.setItem(pre + 'offsets', JSON.stringify(OFF2));
+    localStorage.setItem(pre + 'folders', JSON.stringify(folders));
+    if (music) localStorage.setItem(pre + 'musicFolder', JSON.stringify(music));
+    if (Object.keys(GF).length) localStorage.setItem(pre + 'guestFrom', JSON.stringify(GF));
+    if (wishes.length) localStorage.setItem(pre + 'wishes', JSON.stringify(wishes));
+  } catch (e) { toast('Nie udało się zapisać nowego pokazu: ' + (e.message || e)); return; }
+  // komentarze głosowe
+  for (const oid of order) for (const [k, v] of Object.entries(projGet(oid, 'overrides', {}))) if (v && v.voice) { try { const b = await idb.get('disp', `voice:${oid}:${k}`); if (b) await idb.put('disp', `voice:${id}:${k}`, b); } catch { } }
+  toast(`Otwieram nowy pokaz „${name}” (${pl(folders.length, 'folder', 'foldery', 'folderów')})…`);
+  setTimeout(() => projSwitch(id), 700);
+}
+function openMerge() {
+  const all = projList(); if (all.length < 2) { toast('Potrzebne są co najmniej dwa pokazy.'); return; }
+  const b = openModal(); b.classList.add('wide');
+  b.innerHTML = `<h3>🔗 Połącz pokazy w nowy</h3>
+    <p class="hint">Np. pokaz z Twoimi zdjęciami i od gości + pokaz ze zdjęciami od fotografa → jeden nowy pokaz. Stare pokazy zostają bez zmian, pliki na dysku nie są kopiowane. Ulubione, ukryte, obroty, poprawki godzin, napisy, ramki i podpisy źródeł przechodzą do nowego.</p>
+    <div class="mgl" id="mgL"></div>
+    <label class="field"><span>Ustawienia, motyw, części, plansze i muzyka z pokazu</span><select id="mgMain"></select></label>
+    <label class="field"><span>Nazwa nowego pokazu</span><input type="text" id="mgName" maxlength="60"></label>
+    <div class="field"><span>Które zdjęcia i filmy</span>
+      <label class="chk"><input type="radio" name="mgMode" value="all" checked> <span><b>Wszystkie</b> — to, co było ukryte w starych pokazach, zostaje ukryte</span></label>
+      <label class="chk"><input type="radio" name="mgMode" value="fav"> <span><b>Tylko ulubione ⭐</b> z połączonych pokazów — reszta ukryta (można ją przywrócić)</span></label>
+      <label class="chk"><input type="radio" name="mgMode" value="none"> <span><b>Wybiorę sam</b> — na start wszystko ukryte, w „Szybkim przeglądzie” klawiszem <b>H</b> przywracasz wybrane</span></label>
+    </div>
+    <p class="hint">Wybieranie najszybciej: <b>Szybki przegląd</b> (nad zdjęciami) → strzałki ← →, <b>H</b> ukryj / przywróć, <b>U</b> ulubione. W pokazie są tylko nieukryte.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn small ghost" data-close>Anuluj</button><button class="btn small primary" id="mgGo" type="button">Połącz i otwórz</button></div>`;
+  const L = b.querySelector('#mgL'), sel = b.querySelector('#mgMain'), nm = b.querySelector('#mgName');
+  const info = id => { const f = projGet(id, 'folders', []), o = projGet(id, 'overrides', {}); const fav = Object.values(o).filter(x => x && x.fav).length, hid = Object.values(o).filter(x => x && x.hidden).length; return `${pl(f.length, 'folder', 'foldery', 'folderów')}${f.length ? ': ' + f.map(x => x.name).join(', ') : ''} · ⭐ ${fav} · ukrytych ${hid}`; };
+  for (const p of all) {
+    const r = document.createElement('label'); r.className = 'chk mgrow';
+    r.innerHTML = '<input type="checkbox"> <span><b></b><small></small></span>';
+    r.querySelector('input').value = p.id; r.querySelector('input').checked = p.id === PROJ;
+    r.querySelector('b').textContent = p.name; r.querySelector('small').textContent = info(p.id);
+    L.append(r);
+  }
+  const chosen = () => [...L.querySelectorAll('input:checked')].map(i => i.value);
+  let auto = true;
+  nm.oninput = () => { auto = false; };
+  nm.addEventListener('keydown', e => e.stopPropagation());
+  const upd = () => {
+    const ids = chosen(), prev = sel.value;
+    sel.replaceChildren(...ids.map(id => { const o = document.createElement('option'); o.value = id; o.textContent = (all.find(p => p.id === id) || {}).name; return o; }));
+    sel.value = ids.includes(prev) ? prev : (ids.includes(PROJ) ? PROJ : ids[0] || '');
+    if (auto) nm.value = ids.length > 1 ? ids.map(id => (all.find(p => p.id === id) || {}).name).join(' + ').slice(0, 60) : '';
+    b.querySelector('#mgGo').disabled = ids.length < 2;
+  };
+  L.onchange = upd; upd();
+  b.querySelector('#mgGo').onclick = () => {
+    const ids = chosen(); if (ids.length < 2) return;
+    const mode = (b.querySelector('input[name=mgMode]:checked') || {}).value || 'all';
+    closeModal(); projMerge(ids, sel.value, nm.value.trim() || 'Połączony pokaz', mode);
+  };
+}
+// pierwszy start połączonego pokazu: „tylko ulubione” / „wybiorę sam” — gdy wszystkie foldery są już wczytane
+if (S.mergeInit) (() => {
+  const t0 = Date.now(); let last = -1, stable = 0;
+  const iv = setInterval(() => {
+    const n = items.length, srcs = new Set(items.map(x => x.source)), allIn = NF.folders.every(f => srcs.has(f.name));
+    stable = n === last && n > 0 ? stable + 1 : 0; last = n;
+    if (!((stable >= 4 && allIn) || (stable >= 8 && n > 0) || Date.now() - t0 > 90000)) return;
+    clearInterval(iv);
+    const mode = S.mergeInit; delete S.mergeInit; saveS();
+    if (!n) return;
+    let hid = 0;
+    for (const it of items) { const o = O[it.key] || {}; if (mode === 'none' || !o.fav) { if (!o.hidden) { ov(it.key).hidden = true; hid++; } } }
+    saveO(); refresh();
+    toast(mode === 'fav' ? `W pokazie zostały ulubione (${items.filter(x => !(O[x.key] || {}).hidden).length}). Resztę przywrócisz w „Szybkim przeglądzie” klawiszem H.` : 'Wszystko ukryte — w „Szybkim przeglądzie” przywracasz klawiszem H to, co ma być w pokazie.', 9000);
+  }, 1000);
+})();
+const openProjectsMG = openProjects;
+openProjects = function (...a) {
+  const r = openProjectsMG.apply(this, a);
+  const list = $('#pList'); if (!list || projList().length < 2) return r;
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'btn small'; x.id = 'pMerge'; x.style.justifySelf = 'start'; x.style.marginTop = '6px';
+  x.textContent = '🔗 Połącz pokazy w nowy (wybrane materiały ze wszystkich)'; x.onclick = () => { closeModal(); openMerge(); };
+  (list.parentNode.querySelector('.pager[data-for="proj"]') || list).after(x);
+  return r;
+};
+
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();
