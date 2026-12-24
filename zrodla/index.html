@@ -292,6 +292,16 @@ body.dragging main{outline:2px dashed var(--gold);outline-offset:-12px}
 .strow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .strow .stn{display:grid;min-width:0}.strow .stn b{font-weight:500;overflow-wrap:anywhere}.strow .stn small{color:var(--muted);font-size:12px}
 .strow input{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);min-width:0}
+/* szybkie godziny: zaznaczanie, pasek, podpowiedź */
+.tile.msel{box-shadow:0 0 0 3px #7FB3D5}
+.tile.msel::after{content:'✓';position:absolute;right:6px;top:6px;width:22px;height:22px;border-radius:50%;background:#7FB3D5;color:#10202C;font:700 13px/22px var(--sans);text-align:center;z-index:3}
+.tile.msel.sel{box-shadow:0 0 0 3px var(--gold2),0 0 0 6px #7FB3D5}
+#selBar{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 14px;margin:10px -4px 0;background:var(--panel);border:1px solid #7FB3D5;border-radius:12px;box-shadow:0 -6px 20px rgba(0,0,0,.35)}
+#selBar[hidden]{display:none}
+#selBar label{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+#selBar input,#selBar select{font:inherit;font-size:14px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
+#selBar b{color:#7FB3D5}
+.tsug{font-size:13px;padding:8px 10px;border-radius:8px;background:rgba(247,220,111,.1);border:1px solid rgba(247,220,111,.35);margin-top:-6px}
 /* skąd godzina, kopie, seria */
 .b.ts{font-weight:500}
 .b.ts.man{background:var(--gold);color:#2A1D22}

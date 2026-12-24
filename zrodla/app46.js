@@ -274,20 +274,3 @@ Drawer.render = function () {
   }
   if (it.how === 'series') { const w = d.querySelector('.why'); if (w && !w.textContent) w.textContent = 'Godzina dopasowana w serii: plik stoi po numerze między zdjęciami o znanej godzinie. Jeśli się nie zgadza — popraw ją, a reszta serii przeliczy się sama.'; }
 };
-// start
-Hist.last = JSON.stringify(O);
-bindSettings();
-bindExtraSettings();
-renderSidebar();
-renderTimeline();
-renderHeader();
-renderReopen();
-updUndoUI();
-updMVUI();
-updGReqUI();
-updProjUI();
-updGPUI();
-for (const P of Picker.inst) Picker.render(P);
-if (location.protocol === 'file:') $('#fileWarn').hidden = false;
-Remote.init();
-if (!NATIVE) offerRecovery();
