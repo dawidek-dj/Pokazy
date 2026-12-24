@@ -166,16 +166,18 @@ async function projMerge(ids, mainId, name, mode) {
     if (s.hopsX && id !== mainId) S2.hopsX = [...(S2.hopsX || []), ...s.hopsX.filter(x => !(S2.hopsX || []).some(y => y.id === x.id))];
   }
   const s0 = projGet(mainId, 'settings', {}); for (const k of ['srcTags', 'hops', 'pcards']) if (s0[k]) S2[k] = { ...S2[k], ...s0[k] };
-  const O2 = {}, OFF2 = {}, GF = {}, folders = [], wishes = [];
+  const O2 = {}, OFF2 = {}, GF = {}, folders = [], wishes = [], MF = {};
   let music = '';
   for (const id of order) {
     for (const [k, v] of Object.entries(projGet(id, 'overrides', {}))) O2[k] = { ...(O2[k] || {}), ...v };
     Object.assign(OFF2, projGet(id, 'offsets', {}));
     Object.assign(GF, projGet(id, 'guestFrom', {}));
-    for (const f of projGet(id, 'folders', [])) if (f && f.dir && !folders.some(x => x.dir === f.dir)) folders.push(f);
+    const pn = (projList().find(p => p.id === id) || {}).name || '';
+    for (const f of projGet(id, 'folders', [])) if (f && f.dir && !folders.some(x => x.dir === f.dir)) { folders.push(f); if (pn) MF[f.name] = pn; }
     for (const w of projGet(id, 'wishes', [])) if (!wishes.some(x => x.id === w.id)) wishes.push(w);
     const m = projGet(id, 'musicFolder', ''); if (m && (id === mainId || !music)) music = m;
   }
+  S2.mergeFrom = MF;
   if (mode === 'fav' || mode === 'none') S2.mergeInit = mode; else delete S2.mergeInit;
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pre = `pw.p_${id}.`;
   const l = projList(); l.push({ id, name: name || 'Połączony pokaz', type: main.type || 'inne', created: Date.now() }); LSG.set('projects', l);
@@ -261,20 +263,3 @@ openProjects = function (...a) {
   return r;
 };
 
-// start
-Hist.last = JSON.stringify(O);
-bindSettings();
-bindExtraSettings();
-renderSidebar();
-renderTimeline();
-renderHeader();
-renderReopen();
-updUndoUI();
-updMVUI();
-updGReqUI();
-updProjUI();
-updGPUI();
-for (const P of Picker.inst) Picker.render(P);
-if (location.protocol === 'file:') $('#fileWarn').hidden = false;
-Remote.init();
-if (!NATIVE) offerRecovery();

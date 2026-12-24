@@ -346,7 +346,7 @@ function openOrderCopy() {
   const b = openModal();
   b.innerHTML = `<h3>📁 Kopia w kolejności pokazu</h3>
     <p class="hint">Program skopiuje <b>oryginalne pliki</b> (bez zmiany jakości — kopia bajt w bajt) do nowego folderu i ponumeruje je w kolejności pokazu, razem z Twoimi poprawkami godzin, parami i ukryciami. Po wgraniu na Dysk Google, OneDrive albo pendrive pliki ułożą się dokładnie tak jak w pokazie. Data zmiany pliku dostaje godzinę z pokazu, więc sortowanie po dacie też się zgadza.</p>
-    <label class="field"><span>Co skopiować</span><select id="ocS"><option value="all">wszystko z pokazu</option><option value="fav">tylko ulubione</option>${dayList.map((d, i) => d.filler ? '' : `<option value="d${i}">tylko: ${d.label.replace(/</g, '')}</option>`).join('')}</select></label>
+    <label class="field"><span>Co skopiować</span><select id="ocS"><option value="all">wszystko z pokazu</option><option value="fav">tylko ulubione</option>${dayList.map((d, i) => d.filler ? '' : `<option value="d${i}">tylko: ${d.label.replace(/</g, '')}</option>`).join('')}${(Array.isArray(S.vers) ? S.vers : []).map(v => `<option value="v:${v.id}">wersja pokazu: ${v.name.replace(/</g, '')}</option>`).join('')}</select></label>
     <label class="field"><span>Nazwy plików</span><select id="ocN"><option value="orig">001 — oryginalna nazwa (np. 001 — IMG_4001.jpg)</option><option value="mat">Materiał 001, Materiał 002…</option><option value="time">001 — data i godzina (np. 001 — 2027-07-10 10.05)</option></select></label>
     <label class="chk"><input type="checkbox" id="ocD" checked> <span>Osobne foldery dla części (01 Ślub, 02 Wesele…)</span></label>
     <label class="chk"><input type="checkbox" id="ocP"> <span>Dołącz zdjęcia oznaczone jako prywatne</span></label>
@@ -358,7 +358,9 @@ function openOrderCopy() {
     const list = [];
     for (const s of slides) if (s.items) for (const it of s.items) if (it.file && it.file.native && (priv || !(O[it.key] || {}).priv)) list.push(it);
     let sel = list;
-    if (scope === 'fav') sel = list.filter(it => (O[it.key] || {}).fav); else if (scope[0] === 'd') { const d = +scope.slice(1); sel = list.filter(it => dayIndexOf(it.t) === d); }
+    const ver = scope.startsWith('v:') && (S.vers || []).find(v => v.id === scope.slice(2));
+    if (ver) sel = order.filter(it => verIn(it, ver.id) && it.file && it.file.native && (priv || !(O[it.key] || {}).priv));
+    else if (scope === 'fav') sel = list.filter(it => (O[it.key] || {}).fav); else if (scope[0] === 'd') { const d = +scope.slice(1); sel = list.filter(it => dayIndexOf(it.t) === d); }
     const w = Math.max(3, String(sel.length).length), pad = n => String(n).padStart(w, '0');
     const partNo = new Map(); let pn = 0; for (const [i, d] of dayList.entries()) if (!d.filler) partNo.set(i, ++pn);
     const ts = t => { const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.${z(d.getSeconds())}`; };
@@ -368,7 +370,7 @@ function openOrderCopy() {
       const dir = dirs && d >= 0 && dayList[d] ? `${String(partNo.get(d) || 0).padStart(2, '0')} ${dayList[d].label}` : '';
       return { src: it.file.fullPath, name, dir, mtime: it.t };
     });
-    const dest = destBase + (NATIVE.platform === 'win32' ? '\\' : '/') + `${(S.names.trim() || projName()).replace(/[\\/:*?"<>|]/g, '')} — w kolejności pokazu`;
+    const dest = destBase + (NATIVE.platform === 'win32' ? '\\' : '/') + `${(S.names.trim() || projName()).replace(/[\\/:*?"<>|]/g, '')}${ver ? ' — ' + ver.name.replace(/[\\/:*?"<>|]/g, '') : ''} — w kolejności pokazu`;
     const r = await (await fetch(`/native/ordercopy?t=${NATIVE.token}`, { method: 'POST', body: JSON.stringify({ dest, files }) })).json();
     const pr = b.querySelector('#ocProg'); pr.hidden = false;
     if (!r.ok) { pr.querySelector('span').textContent = r.err || 'Nie udało się.'; return; }
