@@ -54,7 +54,20 @@ function serGroups() {
   for (const L of g.values()) L.sort((a, b) => serN(a) - serN(b));
   return g;
 }
-// godziny serii: punkty odniesienia (ręczne + podobne zdjęcia), reszta po numerach
+// „zegar” serii: godzina z aparatu (choćby z przestawionym zegarem) albo data modyfikacji pliku, jeśli oddaje prawdziwe przerwy
+function serClock(L) {
+  const ex = L.filter(it => exifT(it) != null).length;
+  if (ex >= L.length * 0.8) return { kind: 'exif', get: it => exifT(it) };
+  const m = L.map(it => it.mtime || 0), d = [];
+  let inc = 0; for (let i = 1; i < m.length; i++) { const x = m[i] - m[i - 1]; d.push(x); if (x >= 0) inc++; }
+  const span = Math.max(...m) - Math.min(...m), pos = d.filter(x => x > 0);
+  if (!d.length || inc / d.length < 0.9 || span < 10 * 60000 || pos.length < d.length * 0.5) return null;
+  const mean = pos.reduce((s, x) => s + x, 0) / pos.length, sd = Math.sqrt(pos.reduce((s, x) => s + (x - mean) ** 2, 0) / pos.length);
+  if (sd / mean < 1) return null;         // równe odstępy = czas eksportu/kopiowania, nie robienia zdjęć
+  return { kind: 'mtime', get: it => it.mtime };
+}
+// godziny serii: punkty odniesienia (ręczne + podobne zdjęcia), między nimi prawdziwe przerwy (zegar pliku)
+// albo przerwy wg podobieństwa kolejnych zdjęć (seria podobnych ujęć — gęsto, zmiana sceny — dłuższa przerwa)
 function serSolve(L, cfg) {
   const A = [];
   for (const it of L) {
@@ -63,34 +76,44 @@ function serSolve(L, cfg) {
     else if (cfg.vis && cfg.vis[it.key] != null) A.push({ n: serN(it), t: cfg.vis[it.key], w: 1, it });
   }
   A.sort((a, b) => a.n - b.n || a.t - b.t);
-  // najcięższy rosnący ciąg (odrzuca punkty, które nie pasują do kolejności numerów)
   const dp = A.map(a => a.w), pr = A.map(() => -1);
   for (let i = 0; i < A.length; i++) for (let j = 0; j < i; j++) if (A[j].t <= A[i].t && A[j].n <= A[i].n && dp[j] + A[i].w > dp[i]) { dp[i] = dp[j] + A[i].w; pr[i] = j; }
   let bi = -1; for (let i = 0; i < A.length; i++) if (bi < 0 || dp[i] > dp[bi]) bi = i;
   const K = []; for (let i = bi; i >= 0; i = pr[i]) K.unshift(A[i]);
-  const out = new Map(), info = { anchors: K.length, man: K.filter(a => a.w === 100).length, vis: K.filter(a => a.w === 1).length, off: null };
+  const out = new Map(), info = { anchors: K.length, man: K.filter(a => a.w === 100).length, vis: K.filter(a => a.w === 1).length, off: null, mode: '' };
   if (!K.length) return { out, info };
-  // aparat z godziną w pliku, ale z przestawionym zegarem → jedno przesunięcie dla całej serii
-  const offs = K.map(a => { const e = exifT(a.it); return e == null ? null : a.t - e; }).filter(x => x != null).sort((a, b) => a - b);
-  let off = null;
-  if (offs.length && offs[offs.length - 1] - offs[0] <= 10 * 60000) off = offs[Math.floor(offs.length / 2)];
-  info.off = off;
-  const rates = []; for (let i = 1; i < K.length; i++) if (K[i].n > K[i - 1].n) rates.push((K[i].t - K[i - 1].t) / (K[i].n - K[i - 1].n));
-  rates.sort((a, b) => a - b);
-  const rate = rates.length ? Math.max(3000, Math.min(120000, rates[Math.floor(rates.length / 2)])) : 15000;
+  // oś pomocnicza: zegar pliku albo skumulowane „przerwy” wg podobieństwa
+  const clk = serClock(L), X = new Map();
+  if (clk) { for (const it of L) X.set(it, clk.get(it)); info.mode = clk.kind; }
+  else {
+    let acc = 0; const W = cfg.w || {};
+    const wv = Object.values(W).sort((a, b) => a - b), wd = wv.length ? wv[Math.floor(wv.length / 2)] : 1;
+    L.forEach((it, i) => { if (i) acc += W[it.key] != null ? W[it.key] : wd; X.set(it, acc); });
+    info.mode = cfg.w ? 'look' : 'num';
+  }
+  const ix = new Map(L.map((it, i) => [it, i]));
+  // sekundy na jednostkę osi (dla zegara = 1, dla podobieństwa — z odcinków między punktami)
+  let unit = 1;
+  if (!clk) {
+    const r = []; for (let i = 1; i < K.length; i++) { const dx = X.get(K[i].it) - X.get(K[i - 1].it); if (dx > 0) r.push((K[i].t - K[i - 1].t) / dx); }
+    r.sort((a, b) => a - b); unit = r.length ? Math.max(4000, Math.min(180000, r[Math.floor(r.length / 2)])) : 20000;
+  } else {
+    const offs = K.map(a => a.t - X.get(a.it)).sort((a, b) => a - b); info.off = offs[Math.floor(offs.length / 2)];
+  }
   for (const it of L) {
     if ((O[it.key] || {}).t != null) continue;
-    const n = serN(it), e = off != null ? exifT(it) : null;
+    if (cfg.vis && cfg.vis[it.key] != null && K.some(a => a.it === it)) { out.set(it, cfg.vis[it.key]); continue; }
+    const x = X.get(it), i = ix.get(it);
+    let lo = null, hi = null;
+    for (const a of K) { if (ix.get(a.it) <= i) lo = a; else { hi = a; break; } }
     let t;
-    if (e != null) t = e + off;
-    else if (cfg.vis && cfg.vis[it.key] != null && K.some(a => a.it === it)) t = cfg.vis[it.key];
-    else {
-      let lo = null, hi = null;
-      for (const a of K) { if (a.n <= n) lo = a; else { hi = a; break; } }
-      if (lo && hi) t = lo.t + (hi.t - lo.t) * (n - lo.n) / Math.max(1, hi.n - lo.n);
-      else if (lo) t = lo.t + (n - lo.n) * rate;
-      else t = hi.t - (hi.n - n) * rate;
-    }
+    if (lo && hi) {
+      const x0 = X.get(lo.it), x1 = X.get(hi.it), sc = x1 > x0 ? (hi.t - lo.t) / (x1 - x0) : 0;
+      if (x1 > x0 && (!clk || (sc > 0.8 && sc < 1.25))) t = lo.t + (x - x0) * sc;
+      else if (clk) t = Math.min(hi.t, Math.max(lo.t, lo.t + (x - x0)));      // zegar nie pasuje do skali — samo przesunięcie
+      else t = lo.t + (hi.t - lo.t) * (i - ix.get(lo.it)) / Math.max(1, ix.get(hi.it) - ix.get(lo.it));
+    } else if (lo) t = lo.t + (x - X.get(lo.it)) * unit;
+    else t = hi.t - (X.get(hi.it) - x) * unit;
     out.set(it, Math.round(t));
   }
   return { out, info };
@@ -114,7 +137,15 @@ async function serFindVis(gk, L, prog) {
   const all = [...ref, ...mine]; let done = 0;
   let i = 0;
   await Promise.all([0, 1, 2].map(async () => { while (i < all.length) { const x = all[i++]; try { x._fp = await fpItem(x); } catch { x._fp = null; } prog(++done / all.length); } }));
-  const vis = {};
+  const vis = {}, w = {};
+  for (let i = 1; i < L.length; i++) {
+    const a = L[i - 1], c = L[i];
+    if (!c._fp) { try { c._fp = await fpItem(c); } catch { } }
+    if (!a._fp) { try { a._fp = await fpItem(a); } catch { } }
+    if (a._fp && c._fp && a.kind === 'image' && c.kind === 'image') { const sm = fpSim(a._fp, c._fp); w[c.key] = +(0.06 + Math.max(0, 1 - sm) * 3).toFixed(3); }
+  }
+  serFindVis.w = w;
+  const byRef = new Map();
   for (const it of mine) {
     if (!it._fp) continue;
     let best = null, bs = -2, second = -2;
@@ -124,8 +155,10 @@ async function serFindVis(gk, L, prog) {
       if (s > bs) { if (best && Math.abs(best.t - r.t) > 120000) second = bs; bs = s; best = r; }
       else if (s > second && best && Math.abs(best.t - r.t) > 120000) second = s;
     }
-    if (best && bs >= 0.93 && bs - second >= 0.02) vis[it.key] = best.t;
+    if (best && bs >= 0.93 && bs - second >= 0.02 && (!byRef.has(best.key) || byRef.get(best.key).s < bs)) byRef.set(best.key, { it, s: bs, t: best.t });
   }
+  // jedno zdjęcie gościa = jeden punkt (z całej serii podobnych ujęć bierzemy najbardziej podobne)
+  for (const x of byRef.values()) vis[x.it.key] = x.t;
   return vis;
 }
 function openSeriesFit(focusKey) {
@@ -133,7 +166,7 @@ function openSeriesFit(focusKey) {
   const exFr = L => L.filter(it => exifT(it) != null).length / L.length;
   const G = [...serGroups()].filter(([, L]) => L.length >= 3).sort((a, b2) => exFr(a[1]) - exFr(b2[1]) || b2[1].length - a[1].length);
   b.innerHTML = `<h3>🔢 Dopasuj godziny po numerach plików</h3>
-    <p class="hint">Zdjęcia z jednego aparatu są ponumerowane po kolei (IMG_0001, IMG_0002…), więc ich kolejność jest pewna — brakuje tylko godzin. Program ułoży je w czasie między zdjęciami, których godzinę zna: <b>ustawionymi przez Ciebie ręcznie</b> i <b>bardzo podobnymi do zdjęć z pewną godziną</b> (np. ten sam moment z Twojego telefonu). Jeśli aparat miał godzinę, ale przestawiony zegar — przesunie całą serię.</p>
+    <p class="hint">Zdjęcia z jednego aparatu są ponumerowane po kolei (IMG_0001, IMG_0002…), więc ich kolejność jest pewna — brakuje tylko godzin. Program ułoży je w czasie między zdjęciami, których godzinę zna: <b>ustawionymi przez Ciebie ręcznie</b> i <b>bardzo podobnymi do zdjęć z pewną godziną</b> (np. ten sam moment z Twojego telefonu). Między tymi punktami <b>nie ustawia równo co sekundę</b>: bierze prawdziwe przerwy z godzin aparatu albo z daty zapisu plików (jeśli ją zachowały), a gdy ich nie ma — patrzy na zdjęcia: seria podobnych ujęć idzie gęsto, zmiana sceny to dłuższa przerwa.</p>
     <p class="hint">Najlepiej ustaw ręcznie godzinę 2–3 zdjęć z serii (początek, środek, koniec — w panelu po prawej albo przeciągając). Każda Twoja późniejsza poprawka przelicza resztę serii sama. Ręczne godziny zawsze mają pierwszeństwo.</p>
     <div class="verl" id="sfL"></div>
     <div class="row" style="justify-content:flex-end"><button class="btn small" data-close>Zamknij</button></div>`;
@@ -144,7 +177,7 @@ function openSeriesFit(focusKey) {
     const [pre, , src] = gk.split('|'), cfg = (S.series || {})[gk], info = SER.info.get(gk);
     const man = L.filter(it => (O[it.key] || {}).t != null).length, ex = L.filter(it => exifT(it) != null).length;
     const r = document.createElement('div'); r.className = 'verrow' + (focusKey && L.some(it => it.key === focusKey) ? ' focus' : '');
-    r.innerHTML = `<div class="vt"><b class="sft"></b><small>${pl(L.length, 'plik', 'pliki', 'plików')} · nr ${serN(L[0])}–${serN(L[L.length - 1])} · z godziną w pliku: ${ex} · ustawione ręcznie: ${man}${ex === L.length && !(cfg && cfg.on) ? ' · <i>wszystkie mają godzinę z aparatu — zwykle nie trzeba</i>' : ''}${cfg && cfg.on && info ? ` · <b class="ok">dopasowana</b> (punkty: ręczne ${info.man}, podobne zdjęcia ${info.vis}${info.off != null ? `, zegar aparatu ${fmtOff(info.off)}` : ''})` : ''}</small><small class="sfmsg"></small></div>
+    r.innerHTML = `<div class="vt"><b class="sft"></b><small>${pl(L.length, 'plik', 'pliki', 'plików')} · nr ${serN(L[0])}–${serN(L[L.length - 1])} · z godziną w pliku: ${ex} · ustawione ręcznie: ${man}${ex === L.length && !(cfg && cfg.on) ? ' · <i>wszystkie mają godzinę z aparatu — zwykle nie trzeba</i>' : ''}${cfg && cfg.on && info ? ` · <b class="ok">dopasowana</b> (punkty: ręczne ${info.man}, podobne zdjęcia ${info.vis} · przerwy: ${info.mode === 'exif' ? 'z godzin aparatu' : info.mode === 'mtime' ? 'z daty zapisu plików' : info.mode === 'look' ? 'wg podobieństwa kolejnych zdjęć' : 'równe'})` : ''}</small><small class="sfmsg"></small></div>
       <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn small primary" data-s="go" type="button">${cfg && cfg.on ? '↻ Przelicz (poszukaj podobnych jeszcze raz)' : 'Dopasuj godziny'}</button>${cfg && cfg.on ? '<button class="btn small" data-s="see" type="button">Pokaż w siatce</button><button class="btn small ghost" data-s="off" type="button">Wyłącz dopasowanie</button>' : ''}</div>`;
     r.querySelector('.sft').textContent = `${pre}_… — folder „${src}”`;
     r.onclick = async e => {
@@ -154,10 +187,10 @@ function openSeriesFit(focusKey) {
       if (a.dataset.s === 'see') { closeModal(); filter = 'all'; query = pre.toLowerCase(); const si = $('#search'); if (si) si.value = query; renderTimeline(); return; }
       a.disabled = true;
       const vis = await serFindVis(gk, L, p => { msg.textContent = `Szukam podobnych zdjęć z pewną godziną… ${Math.round(p * 100)}%`; });
-      S.series = { ...(S.series || {}), [gk]: { on: true, vis } }; saveS(); refresh();
+      S.series = { ...(S.series || {}), [gk]: { on: true, vis, w: serFindVis.w || {} } }; saveS(); refresh();
       const inf = SER.info.get(gk) || { anchors: 0 };
       if (!inf.anchors) toast(`Brak punktów odniesienia dla ${pre}_… — ustaw ręcznie godzinę choć jednego (najlepiej 2–3) zdjęć z tej serii; reszta ułoży się sama.`, 9000);
-      else toast(`Ułożono serię ${pre}_… (${L.length}). Punkty: ręczne ${inf.man}, podobne zdjęcia ${inf.vis}${inf.off != null ? ', przesunięty zegar aparatu' : ''}. Zawsze możesz poprawić każdą godzinę.`, 8000);
+      else toast(`Ułożono serię ${pre}_… (${L.length}). Punkty: ręczne ${inf.man}, podobne zdjęcia ${inf.vis}. Przerwy między zdjęciami: ${inf.mode === 'exif' ? 'z godzin aparatu' : inf.mode === 'mtime' ? 'z daty zapisu plików' : 'wg podobieństwa kolejnych zdjęć (seria ujęć gęsto, zmiana sceny — dłuższa przerwa)'}. Każdą godzinę możesz poprawić.`, 9000);
       openSeriesFit(focusKey);
     };
     Lb.append(r);

@@ -33,12 +33,11 @@ async function fpBlob(blob) {
 const fpSim = (a, b) => { let s = 0; for (let i = 0; i < 432; i++) s += a[i] * b[i]; return s / 3; };
 async function fpItem(it) {
   if (FPC.has(it.key)) return FPC.get(it.key);
-  let blob = null;
-  if (it.thumbURL) { try { blob = await (await fetch(it.thumbURL)).blob(); } catch { } }
-  if (!blob) blob = await idb.get('thumbs', it.key);
-  if (!blob) { await analyze(it); blob = await idb.get('thumbs', it.key); }
-  if (!blob) throw new Error('brak miniatury');
-  const v = await fpBlob(blob); FPC.set(it.key, v); return v;
+  let blob = null, v = null;
+  if (it.thumbURL) { try { blob = await (await fetch(it.thumbURL)).blob(); v = await fpBlob(blob); } catch { v = null; } }
+  if (!v) { try { blob = await idb.get('thumbs', it.key); if (blob) v = await fpBlob(blob); } catch { v = null; } }
+  if (!v) { const r = await cmpHash(it); v = await fpBlob(r.blob); }      // ostatecznie: z samego pliku
+  FPC.set(it.key, v); return v;
 }
 function cmpBest(r, kind, pool) {
   const ar = r.w && r.h ? r.w / r.h : 0;

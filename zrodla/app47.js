@@ -237,6 +237,21 @@ function updSelBar() {
 // po wyczyszczeniu zaznaczenia pola paska zaczynają od nowa
 const selClear47 = selClear;
 selClear = function () { selClear47(); const b = $('#selBar'); if (b) { b._n = 0; const d = $('#selD'), t = $('#selT'); if (d) d.value = ''; if (t) t.value = ''; } };
+
+/* filtr „🔢 W serii” — zdjęcia ułożone po numerach (wychodzą z „Do sprawdzenia”, a tu łatwo je przejrzeć) */
+const passes47 = passes;
+passes = function (it) { if (!passes47(it)) return false; return filter === 'ser' ? it.how === 'series' : true; };
+const renderChips47 = renderChips;
+renderChips = function () {
+  renderChips47();
+  const n = order.filter(it => it.how === 'series' && (!FF.f || it.source === FF.f)).length;
+  if (!n && filter !== 'ser') return;
+  const b = document.createElement('button'); b.className = 'chip'; b.setAttribute('aria-pressed', filter === 'ser');
+  b.innerHTML = `🔢 Ułożone w serii<span class="n">${n}</span>`; b.title = 'Zdjęcia, którym program dopasował godzinę po numerach — przejrzyj i popraw, jeśli trzeba';
+  b.onclick = () => { filter = 'ser'; renderTimeline(); };
+  const ref = [...$$('#chips .chip')].find(c => /Do sprawdzenia/.test(c.textContent));
+  if (ref) ref.after(b); else $('#chips').append(b);
+};
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();
