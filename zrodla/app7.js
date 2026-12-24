@@ -147,7 +147,7 @@ const Review = {
   },
 };
 window.addEventListener('keydown', e => {
-  if (!Review.on || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!Review.on || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').hidden) return;
   if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
   const k = e.key.toLowerCase(), v = $('#rvStage video');
   const act = {

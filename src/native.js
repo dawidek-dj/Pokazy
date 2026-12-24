@@ -271,6 +271,7 @@ function createNative({ cacheDir, ffmpegPath, log = () => { } }) {
     return r.code === 0 && (await exists(f)) ? f : null;
   }
   function shutdown() { for (const w of pool) w.terminate(); }
-  return { analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
+  const trash = async p => { const { shell } = require('electron'); await shell.trashItem(p); };
+  return { trash, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
 }
 module.exports = { createNative };

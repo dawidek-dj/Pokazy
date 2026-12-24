@@ -192,7 +192,7 @@ Drawer.render = function () {
       ${vers().map((v, i) => `<button class="btn small${verIn(it, v.id) ? ' on' : ''}" data-m="v" data-v="${v.id}" type="button">${verIn(it, v.id) ? '✓' : '✕'} 🏠 <span></span>${i === 0 ? ' (W)' : ''}</button>`).join('')}
       ${vers().length ? '' : '<button class="btn small ghost" data-m="ver" type="button">🏠 Druga wersja pokazu (np. dla rodziny)…</button>'}
     </div>
-    <small class="hint">Strzałki ← → ↑ ↓ — kolejne pliki · H — w pokazie / poza · U — ulubione · X — do odrzucenia${vers().length ? ` · W — „${vers()[0].name.replace(/</g, '')}”` : ''} · Enter — Szybki przegląd</small>`;
+    <small class="hint">Strzałki ← → ↑ ↓ — kolejne pliki · H — w pokazie / poza · U — ulubione · X — do odrzucenia${vers().length ? ` · W — „${vers()[0].name.replace(/</g, '')}”` : ''} · K — porównaj z kopią · Delete — usuń · Enter — Szybki przegląd</small>`;
   if (L) { sec.querySelector('.dsrc b').textContent = L.name; sec.querySelector('.dsrc span').title = 'Folder: ' + L.folder; }
   sec.querySelectorAll('[data-m=v]').forEach((b, i) => { b.querySelector('span').textContent = `W pokazie „${vers()[i].name}”`; });
   sec.onclick = e => {
@@ -294,7 +294,7 @@ Review.ver = function () {
   const now = !verIn(it, v.id); verSet(it, v.id, now); markTile(it); this.badges(); this.dirty = true; toast(now ? `✓ Będzie w „${v.name}”` : `✕ Bez tego w „${v.name}”`, 1200);
 };
 window.addEventListener('keydown', e => {
-  if (!Review.on || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!Review.on || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').hidden) return;
   if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
   const k = e.key.toLowerCase();
   if (k === 'x') { e.preventDefault(); e.stopImmediatePropagation(); Review.rej(); }

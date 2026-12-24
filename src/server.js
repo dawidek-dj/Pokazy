@@ -167,6 +167,13 @@ function createServer({ webDir, port = 8765, native = null, log = () => { }, til
         try { await copier.start(job); return json(res, { ok: true }); } catch (e) { return json(res, { ok: false, err: e.message }, 409); }
       }
       if (p === '/native/ordercopystatus') return json(res, { ok: true, ...copier.status() });
+      // usunięcie pliku do Kosza (tylko pliki z folderów pokazu)
+      if (p === '/native/trash' && req.method === 'POST') {
+        const j = JSON.parse((await readBody(req)).toString('utf8') || '{}'), tp = String(j.path || '');
+        if (!tp || !inRoots(tp) || !fs.existsSync(tp) || fs.statSync(tp).isDirectory()) return json(res, { ok: false, err: 'Nie można usunąć tego pliku.' }, 400);
+        if (!native || !native.trash) return json(res, { ok: false, err: 'Usuwanie plików nie jest dostępne na tym urządzeniu.' }, 501);
+        try { await native.trash(tp); return json(res, { ok: true }); } catch (e) { return json(res, { ok: false, err: e.message || String(e) }, 500); }
+      }
       if (p === '/native/mosaic' && req.method === 'POST') {
         const d = JSON.parse((await readBody(req)).toString('utf8') || '{}');
         if (!d.target || !inRoots(d.target)) return json(res, { ok: false }, 400);

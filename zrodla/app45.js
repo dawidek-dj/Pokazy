@@ -209,20 +209,3 @@ function showCompare(src, title, res, n) {
   x.title = 'Sprawdź, które zdjęcia i filmy z folderu (np. z Messengera) już są w pokazie, a które są nowe';
   x.onclick = openCompare; ref.after(x);
 })();
-// start
-Hist.last = JSON.stringify(O);
-bindSettings();
-bindExtraSettings();
-renderSidebar();
-renderTimeline();
-renderHeader();
-renderReopen();
-updUndoUI();
-updMVUI();
-updGReqUI();
-updProjUI();
-updGPUI();
-for (const P of Picker.inst) Picker.render(P);
-if (location.protocol === 'file:') $('#fileWarn').hidden = false;
-Remote.init();
-if (!NATIVE) offerRecovery();
