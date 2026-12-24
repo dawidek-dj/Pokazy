@@ -408,20 +408,3 @@ setTimeout(() => {
   if (me && me.der) { const m = projList().find(p => p.id === me.der); if (m) toast(`To pokaz z wersji pokazu „${m.name}”. Godziny i wybór zdjęć najwygodniej zmieniać tam i kliknąć „🏠 Wersje → Aktualizuj pokaz”.`, 8000); }
 }, 2500);
 
-// start
-Hist.last = JSON.stringify(O);
-bindSettings();
-bindExtraSettings();
-renderSidebar();
-renderTimeline();
-renderHeader();
-renderReopen();
-updUndoUI();
-updMVUI();
-updGReqUI();
-updProjUI();
-updGPUI();
-for (const P of Picker.inst) Picker.render(P);
-if (location.protocol === 'file:') $('#fileWarn').hidden = false;
-Remote.init();
-if (!NATIVE) offerRecovery();
