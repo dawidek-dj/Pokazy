@@ -252,6 +252,47 @@ renderChips = function () {
   const ref = [...$$('#chips .chip')].find(c => /Do sprawdzenia/.test(c.textContent));
   if (ref) ref.after(b); else $('#chips').append(b);
 };
+
+/* „Godzina z daty zrobienia” dla wszystkich plików z jednego źródła (np. iPhone) */
+const TAKEN = ['exif', 'apple', 'udta', 'mvhd'];
+function takenCand(it) { let b = null; for (const c of it.cand || []) if (TAKEN.includes(c.src) && (!b || c.conf > b.conf)) b = c; return b; }
+function openTakenForSource(dev) {
+  const L = items.filter(it => it.device === dev && !it.live), W = L.filter(takenCand), no = L.length - W.length;
+  const man = W.filter(it => (O[it.key] || {}).t != null).length;
+  const other = W.filter(it => (O[it.key] || {}).t == null && !TAKEN.includes(it.how)).length;
+  const off = +OFFS[dev] || 0;
+  const b = openModal();
+  b.innerHTML = `<h3>📷 Godzina z daty zrobienia</h3>
+    <p>Źródło: <b id="tkD"></b> · ${pl(L.length, 'plik', 'pliki', 'plików')}</p>
+    <p class="hint">Wszystkie pliki z tego źródła, które mają zapisaną datę zrobienia (<b>${W.length}</b>), dostaną godzinę dokładnie z niej — także te, które program wcześniej dopasował inaczej (${other}).${no ? ` <b>${no}</b> nie ma daty zrobienia (np. przesłane Messengerem albo WhatsAppem) — zostają bez zmian.` : ''}</p>
+    ${man ? `<label class="chk"><input type="checkbox" id="tkMan" checked> <span>Zastąp też godziny ustawione ręcznie (${man})</span></label>` : ''}
+    ${off ? `<label class="chk"><input type="checkbox" id="tkOff"> <span>Wyzeruj przesunięcie zegara tego źródła (teraz ${off > 0 ? '+' : ''}${off} min) — zaznacz, jeśli zegar telefonu był dobry</span></label>` : ''}
+    <p class="hint">Ctrl+Z cofa zmianę godzin.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn small ghost" data-close>Anuluj</button><button class="btn small primary" id="tkGo" type="button"${W.length ? '' : ' disabled'}>Ustaw z daty zrobienia (${W.length})</button></div>`;
+  b.querySelector('#tkD').textContent = srcLabel(dev);
+  b.querySelector('#tkGo').onclick = () => {
+    const repl = !!(b.querySelector('#tkMan') || {}).checked;
+    let n = 0;
+    for (const it of W) {
+      const o = ov(it.key);
+      if (o.t != null && !repl) continue;
+      delete o.t; o.dateSrc = takenCand(it).src; cleanOv(it.key); n++;
+    }
+    if ((b.querySelector('#tkOff') || {}).checked) { delete OFFS[dev]; LS.set('offsets', OFFS); }
+    saveO(); closeModal(); refresh();
+    toast(`${srcLabel(dev)}: ${pl(n, 'plik ma', 'pliki mają', 'plików ma')} godzinę z daty zrobienia.${no ? ` Bez daty: ${no}.` : ''}`, 5000);
+  };
+}
+const updSrcFilter47 = updSrcFilter;
+updSrcFilter = function () {
+  updSrcFilter47();
+  const bar = $('#srcBar'); if (!bar || bar.hidden || !SRCF.f || bar.querySelector('[data-tk]')) return;
+  const n = items.filter(it => it.device === SRCF.f && takenCand(it)).length; if (!n) return;
+  const x = document.createElement('button'); x.className = 'btn small'; x.dataset.tk = '1'; x.type = 'button';
+  x.textContent = `📷 Godzina z daty zrobienia (${n})`; x.title = 'Ustaw wszystkim plikom z tego źródła godzinę z zapisanej daty zrobienia';
+  x.onclick = () => openTakenForSource(SRCF.f);
+  const c = bar.querySelector('[data-close]'); if (c) c.before(x); else bar.append(x);
+};
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();
