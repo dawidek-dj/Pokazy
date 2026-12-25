@@ -231,6 +231,21 @@ async function trashItem(it) {
   return true;
 }
 function hideItem(it) { const o = ov(it.key); o.hidden = true; delete o.rej; saveO(); if (Review.on) { it.inShow = false; markTile(it); Review.badges(); Review.dirty = true; } else refresh(); }
+const fmtDurL = d => { d = Math.round(d); const h = Math.floor(d / 3600), m = Math.floor(d / 60) % 60, x = d % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const DURC = new Map();
+function durOf(x) {
+  if (x.dur && isFinite(x.dur)) return Promise.resolve(x.dur);
+  if (DURC.has(x.key)) return DURC.get(x.key);
+  const p = new Promise(res => {
+    if (!x.file) return res(null);
+    const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
+    const done = d => { clearTimeout(tm); v.removeAttribute('src'); try { v.load(); } catch { } if (d) x.dur = d; res(d); };
+    const tm = setTimeout(() => done(null), 8000);
+    v.onloadedmetadata = () => done(isFinite(v.duration) ? v.duration : null); v.onerror = () => done(null);
+    v.src = fileURL(x.file);
+  });
+  DURC.set(x.key, p); return p;
+}
 const fmtMB = n => !n ? '' : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n > 10485760 ? 0 : 1).replace('.', ',') + ' MB';
 function openDupPanel(it, mode) {
   if (!it) return;
@@ -246,12 +261,27 @@ function openDupPanel(it, mode) {
     const ts = tsrcOf(x);
     c.innerHTML = `<div class="dpimg"><img alt=""></div>
       <div class="dpn"><b></b>${better ? '<span class="b ts file">lepsza jakość</span>' : ''}</div>
-      <small class="dpm"></small>
+      <small class="dpm"></small>${x.kind === 'video' ? '<div class="dpd"><b>⏱ …</b><span></span></div>' : ''}
       <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn small" data-d="hide" type="button">${x.inShow ? 'Schowaj z pokazu' : 'Poza pokazem ✓'}</button>${canTrash && x.file && x.file.native ? '<button class="btn small danger" data-d="trash" type="button">🗑 Usuń z pokazu i z dysku</button>' : ''}</div>`;
     c.querySelector('b').textContent = x.name;
     c.querySelector('.dpm').textContent = [x.source && ('folder: ' + x.source), x.dims && `${x.dims.w}×${x.dims.h}`, fmtMB(x.size), x.t && `${fmtFull(x.t)}${ts ? ' (' + ts[1].replace(/^\S+ /, '') + ')' : ''}`, x.inShow ? 'w pokazie' : 'poza pokazem'].filter(Boolean).join(' · ');
     c.querySelector('.dpm').title = x.path || '';
     const im = c.querySelector('img'); if (x.thumbURL) im.src = x.thumbURL;
+    if (x.kind === 'video') {
+      const pv = c.querySelector('.dpimg'); pv.classList.add('vid'); pv.title = 'Kliknij, żeby odtworzyć';
+      pv.onclick = () => { if (pv.querySelector('video')) return; const v = document.createElement('video'); v.controls = true; v.autoplay = true; v.playsInline = true; v.src = fileURL(x.file); pv.replaceChildren(v); };
+      durOf(x).then(d => {
+        const el = c.querySelector('.dpd'); if (!el) return;
+        el.querySelector('b').textContent = '⏱ ' + (d ? fmtDurL(d) : 'nie udało się odczytać');
+        if (!other || other.kind !== 'video') return;
+        durOf(other).then(od => {
+          if (!d || !od) return;
+          const df = d - od, sp = el.querySelector('span');
+          if (Math.abs(df) <= 1) { sp.textContent = '= tyle samo co obok'; sp.className = 'ok'; }
+          else { sp.textContent = `${df > 0 ? 'dłuższy' : 'krótszy'} o ${fmtDurL(Math.abs(df))}`; sp.className = 'warn'; }
+        });
+      });
+    }
     if (x.kind === 'image') displayURL(x).then(u => { const n = new Image(); n.onload = () => { if (im.isConnected) im.src = u; }; n.src = u; }).catch(() => { });
     c.querySelector('[data-d=hide]').onclick = () => { if (x.inShow) { hideItem(x); closeModal(); toast(`Schowano z pokazu: ${x.name}`, 2500); } };
     const tb = c.querySelector('[data-d=trash]');

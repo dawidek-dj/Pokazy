@@ -293,6 +293,23 @@ updSrcFilter = function () {
   x.onclick = () => openTakenForSource(SRCF.f);
   const c = bar.querySelector('[data-close]'); if (c) c.before(x); else bar.append(x);
 };
+
+/* na miniaturach: data zrobienia zapisana w pliku — dla zdjęć, których godzina w pokazie pochodzi skądinąd (np. ustawiona ręcznie) */
+const markTile47b = markTile;
+markTile = function (it) {
+  markTile47b(it);
+  if (S.tileSrc === false || it.live || TAKEN.includes(it.how)) return;
+  const t = tiles.get(it.key), cap = t && t.querySelector('.cap'); if (!cap) return;
+  const c = takenCand(it), b = document.createElement('span');
+  if (c) {
+    const ft = c.t + offOf(it), diff = Math.round((it.t - ft) / 60000), sameDay = ymd(new Date(ft)) === ymd(new Date(it.t));
+    b.className = 'b tk' + (Math.abs(diff) > 2 ? ' warn' : ' okk');
+    b.textContent = `📷 ${sameDay ? '' : fmtFull(ft).slice(0, 5) + ' '}${fmtHMS(ft)}`;
+    b.title = `Data zrobienia zapisana w pliku: ${fmtFull(c.t)}${offOf(it) ? ` (z przesunięciem zegara źródła: ${fmtFull(ft)})` : ''}\n` +
+      (Math.abs(diff) > 2 ? `W pokazie stoi o ${Math.abs(diff) >= 60 ? Math.floor(Math.abs(diff) / 60) + ' h ' : ''}${Math.abs(diff) % 60} min ${diff > 0 ? 'później' : 'wcześniej'}.` : 'Zgadza się z godziną w pokazie (± 2 min).');
+  } else { b.className = 'b tk none'; b.textContent = '⌀ bez daty w pliku'; b.title = 'Plik nie ma zapisanej daty zrobienia (np. przesłany Messengerem / WhatsAppem albo zapisany z internetu)'; }
+  const ts = cap.querySelector('.b.ts'); if (ts) ts.after(b); else { const tm = cap.querySelector('.t'); if (tm) tm.after(b); else cap.prepend(b); }
+};
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();
