@@ -314,6 +314,24 @@ markTile = function (it) {
 /* H / X / W na kafelku: siatka nie przeskakuje */
 const gridAct47 = gridAct;
 gridAct = function (k, it) { const key = (it || byKey.get(Drawer.key) || {}).key; if (!key) return gridAct47(k, it); keepPlace(key, () => gridAct47(k, it)); };
+
+/* projekt z laptopa (pendrive / iPad): godziny dokładnie jak na laptopie — dopóki ich tu nie zmienisz ręcznie */
+SRC_LABEL.baked = 'Godzina z laptopa';
+const BAKED = LS.get('baked', null);
+const computeTimeline47 = computeTimeline;
+computeTimeline = function (...a) {
+  if (!BAKED) return computeTimeline47.apply(this, a);
+  for (const it of items) {
+    if (!it.cand) continue;
+    const i = it.cand.findIndex(c => c.src === 'baked'); if (i >= 0) it.cand.splice(i, 1);
+    const b = BAKED[it.key], o = O[it.key] || {};
+    if (b && o.t == null && !o.dateSrc) it.cand.push({ src: 'baked', t: b[0] - offOf(it), conf: 10 });
+  }
+  const r = computeTimeline47.apply(this, a);
+  let fix = false;
+  for (const it of items) if (it.how === 'baked') { const b = BAKED[it.key]; it.how = b[1]; it.review = !!b[2]; fix = true; }
+  return r;
+};
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();

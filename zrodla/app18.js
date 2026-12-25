@@ -205,10 +205,33 @@ runShowTest = async function (...a) {
 /* =========================================================
    Projekt na pendrive (pliki + przygotowane wersje) i otwieranie go na innym komputerze
    ========================================================= */
-async function packProject(destArg) {
+// okno przed zabraniem projektu: tylko to, co w pokazie (mniej miejsca na iPadzie), albo wszystko
+function packAsk() {
+  const vs = Array.isArray(S.vers) ? S.vers : [];
+  const inAny = it => it.inShow || vs.some(v => typeof verIn === 'function' && verIn(it, v.id));
+  const A = items.filter(it => it.file && it.file.native && !(O[it.key] || {}).priv), P = A.filter(inAny);
+  const gb = L => { const b = L.reduce((s, it) => s + (it.size || 0), 0); return b > 1e9 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : Math.round(b / 1048576) + ' MB'; };
+  const m = openModal();
+  m.innerHTML = `<h3>💾 Zabierz projekt na pendrive / iPada</h3>
+    <p class="hint">Powstanie folder z plikami i ustawieniami. Na iPadzie / innym komputerze pokaz wygląda tak samo: te same godziny i kolejność, foldery i ich podpisy, ukryte, ulubione, wersje pokazu.</p>
+    <label class="chk"><input type="radio" name="pkW" value="show" checked> <span><b>Tylko pliki z pokazu</b> — ${P.length} (${gb(P)})${vs.length ? ' · razem z wersjami pokazu' : ''}</span></label>
+    <label class="chk"><input type="radio" name="pkW" value="all"> <span><b>Wszystkie pliki projektu</b> — ${A.length} (${gb(A)}), także schowane — żeby móc je przywrócić na iPadzie</span></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn small ghost" data-close>Anuluj</button><button class="btn small primary" id="pkGo" type="button">Wybierz miejsce i zabierz</button></div>`;
+  m.querySelector('#pkGo').onclick = () => { const all = m.querySelector('input[name=pkW]:checked').value === 'all'; closeModal(); packProject(null, { only: all ? null : new Set(P.map(it => it.key)) }); };
+}
+async function packProject(destArg, opts) {
   if (!NATIVE) return;
+  if (!opts && typeof destArg !== 'string') { packAsk(); return; }
   const dest = typeof destArg === 'string' && destArg ? destArg : await NATIVE.pickFolder(); if (!dest) return;
-  const files = items.filter(it => it.file && it.file.native && !(O[it.key] || {}).priv).map(it => ({ path: it.file.fullPath, rel: `${it.source || 'Pliki'}/${it.file._path || it.name}` }));
+  const only = opts && opts.only;
+  const files = items.filter(it => it.file && it.file.native && !(O[it.key] || {}).priv && (!only || only.has(it.key))).map(it => ({ path: it.file.fullPath, rel: `${it.source || 'Pliki'}/${it.file._path || it.name}` }));
+  // foldery osobno (podpisy źródeł, filtry, serie po numerach) i gotowe godziny z tego komputera
+  const folderNames = [...new Set(items.map(it => it.source || 'Pliki'))];
+  const times = {}, O2 = JSON.parse(JSON.stringify(O));
+  for (const it of items) {
+    if (it.t && it.how && it.how !== 'unplaced' && it.how !== 'live') times[it.key] = [it.t, it.how, it.review ? 1 : 0];
+    const o = O2[it.key] || (O2[it.key] = {}); if (o.hidden === undefined) o.hidden = !it.inShow;   // to samo w pokazie, także kopie wykryte automatycznie
+  }
   // muzyka z folderu na laptopie jedzie razem z projektem (Pliki/Muzyka)
   let music = false;
   if (NF.musicFolder && window.__scanFolder) { try { for (const f of await window.__scanFolder(NF.musicFolder, 'audio')) { files.push({ path: f.fullPath, rel: `Muzyka/${f._path || f.name}` }); music = true; } } catch { } }
@@ -218,7 +241,7 @@ async function packProject(destArg) {
   const placeInfo = {}; if (typeof PCARDS !== 'undefined') for (const p of PCARDS) { const k = pcKey(p.town, p.g); if (PLC.cache[k]) placeInfo[k] = PLC.cache[k]; }
   const voices = Object.entries(O).filter(([, o]) => o.voice).map(([k]) => k);
   const tpl = (projList().find(x => x.id === PROJ) || {}).type || 'inne';
-  const project = { app: 'pokaz-weselny', v: 1, pokazy: 2, name: projName(), type: tpl, settings: S, overrides: O, offsets: OFFS, voices: voices.map((k, i) => ({ key: k, file: `komentarz_${i}.webm` })), guestFrom: GU.from, music, poi, placeInfo };
+  const project = { app: 'pokaz-weselny', v: 1, pokazy: 3, folders: folderNames, times, name: projName(), type: tpl, settings: S, overrides: O2, offsets: OFFS, voices: voices.map((k, i) => ({ key: k, file: `komentarz_${i}.webm` })), guestFrom: GU.from, music, poi, placeInfo };
   const r = await (await fetch(`/native/pack?t=${NATIVE.token}`, { method: 'POST', body: JSON.stringify({ dest, name: projName(), files, project }) })).json();
   if (!r.ok) { toast(r.err || 'Nie udało się.'); return; }
   for (const [i, k] of voices.entries()) { const b = await idb.get('disp', voiceKey(k)).catch(() => null); if (b) await fetch(`/native/packasset?t=${NATIVE.token}&dir=${b64u(r.root + '/Komentarze')}&name=komentarz_${i}.webm`, { method: 'POST', body: b }); }
@@ -245,7 +268,9 @@ async function unpackProject() {
     localStorage.setItem(pre + 'settings', JSON.stringify(pj.settings || {}));
     localStorage.setItem(pre + 'overrides', JSON.stringify(pj.overrides || {}));
     localStorage.setItem(pre + 'offsets', JSON.stringify(pj.offsets || {}));
-    localStorage.setItem(pre + 'folders', JSON.stringify([{ dir: dir + sep + 'Pliki', name: 'Pliki' }]));
+    const clean = n => String(n).replace(/[\\:*?"<>|]/g, '');
+    localStorage.setItem(pre + 'folders', JSON.stringify(Array.isArray(pj.folders) && pj.folders.length ? pj.folders.map(n => ({ dir: dir + sep + 'Pliki' + sep + clean(n), name: n })) : [{ dir: dir + sep + 'Pliki', name: 'Pliki' }]));
+    if (pj.times) localStorage.setItem(pre + 'baked', JSON.stringify(pj.times));
     if (pj.guestFrom) localStorage.setItem(pre + 'guestFrom', JSON.stringify(pj.guestFrom));
     if (pj.music) localStorage.setItem(pre + 'musicFolder', JSON.stringify(dir + sep + 'Pliki' + sep + 'Muzyka'));
     if (pj.poi && Object.keys(pj.poi).length) { const c = LSG.get('poiCache', {}); Object.assign(c, pj.poi); LSG.set('poiCache', c); }

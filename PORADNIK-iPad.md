@@ -73,8 +73,13 @@ Wszystko, co ustawiłeś na laptopie, jedzie razem z projektem:
 Nie trzeba niczego kopiować ręcznie, a ciasteczka nie są potrzebne.
 
 **Na laptopie:**
-1. **Program → „💾 Zabierz projekt na pendrive / dysk”** → wybierz miejsce, np. pendrive albo Pulpit.
-2. Powstanie folder **„Nazwa projektu — Pokazy”**. W środku są pliki, gotowe miniatury i plik `projekt.json`.
+1. Otwórz pokaz, który chcesz zabrać (np. połączony), i **zamknij inne programy kopiujące pliki**.
+2. **Program → „💾 Zabierz projekt na pendrive / dysk”** → wybierz:
+   - **Tylko pliki z pokazu** (zalecane na iPada — mniej miejsca; razem z wersjami pokazu, np. „Dla rodziny”), albo
+   - **Wszystkie pliki projektu** — także schowane, żeby móc je przywrócić na iPadzie.
+3. Wybierz miejsce, np. pendrive albo Pulpit. Powstanie folder **„Nazwa projektu — Pokazy”**: w środku `Pliki` (z podfolderami jak w projekcie), `Przygotowane`, `Komentarze` i `projekt.json`.
+
+Godziny jadą **dokładnie takie, jak na laptopie** (także dopasowane i ułożone w serii), a foldery zostają osobno — z podpisami źródeł („Archiwum własne” itp.). Jeśli coś poprawisz na laptopie później — zabierz projekt jeszcze raz.
 
 **Folder na iPada — jeden ze sposobów:**
 - **Kablem z Windows:** aplikacja **„Urządzenia Apple”** (Sklep Microsoft) albo iTunes → Twój iPad → **Pliki → Pokazy** → przeciągnij folder.
