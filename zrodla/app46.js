@@ -213,15 +213,34 @@ async function similarNear(it) {
   for (const x of C) { let f; try { f = await fpItem(x); } catch { continue; } const s = fpSim(f0, f); if (s > bs) { bs = s; best = x; } }
   return bs >= 0.9 ? best : null;
 }
+// zachowaj miejsce w siatce: kafelek obok usuniętego / schowanego zostaje dokładnie tam, gdzie był ten plik
+function keepPlace(key, fn) {
+  const m = $('#main'), L = visTiles(), i = L.findIndex(t => t.dataset.key === key);
+  const top0 = i >= 0 ? L[i].getBoundingClientRect().top : null;
+  const near = i >= 0 ? [L[i], L[i + 1], L[i - 1]].filter(Boolean).map(t => t.dataset.key) : [];
+  const st0 = m.scrollTop;
+  fn();
+  if (top0 == null) return;
+  const a = near.map(k => tiles.get(k)).find(t => t && t.isConnected && t.getClientRects().length);
+  if (a) m.scrollTop += a.getBoundingClientRect().top - top0; else m.scrollTop = st0;
+}
 function removeItem(it) {
-  const i = items.indexOf(it); if (i >= 0) items.splice(i, 1);
-  byKey.delete(it.key);
-  const t = tiles.get(it.key); if (t) { try { io.unobserve(t); } catch { } t.remove(); tiles.delete(it.key); }
-  if (Drawer.key === it.key) Drawer.close();
-  for (const x of items) if (x.dupOf === it.key) x.dupOf = null;
-  delete O[it.key]; saveO(); try { idb.del('thumbs', it.key); idb.del('meta', it.key); } catch { }
-  if (Review.on) { const j = Review.list.indexOf(it); if (j >= 0) { Review.list.splice(j, 1); if (!Review.list.length) { Review.close(); } else { Review.i = Math.min(Review.i, Review.list.length - 1); Review.render(); } } Review.dirty = true; }
-  refresh();
+  const L = visTiles(), i = L.findIndex(t => t.dataset.key === it.key);
+  const nextKey = i >= 0 ? ((L[i + 1] || L[i - 1] || {}).dataset || {}).key : null;
+  const wasOpen = Drawer.key === it.key;
+  keepPlace(it.key, () => {
+    const j = items.indexOf(it); if (j >= 0) items.splice(j, 1);
+    byKey.delete(it.key);
+    for (const x of items) if (x.dupOf === it.key) x.dupOf = null;
+    delete O[it.key]; saveO(); try { idb.del('thumbs', it.key); idb.del('meta', it.key); } catch { }
+    // panel zostaje otwarty (na następnym pliku) — inaczej siatka się poszerza i wszystko przeskakuje
+    if (wasOpen) { if (nextKey && byKey.get(nextKey)) Drawer.key = nextKey; else Drawer.close(); }
+    if (Review.on) { const k = Review.list.indexOf(it); if (k >= 0) { Review.list.splice(k, 1); if (!Review.list.length) { Review.close(); } else { Review.i = Math.min(Review.i, Review.list.length - 1); Review.render(); } } Review.dirty = true; }
+    const t = tiles.get(it.key); if (t) { try { io.unobserve(t); } catch { } t.remove(); tiles.delete(it.key); }
+    refresh();
+    if (wasOpen && nextKey && byKey.get(nextKey)) Drawer.open(nextKey);
+  });
+  setTimeout(() => { const a = document.activeElement; if (a && a !== document.body && !a.isConnected) document.body.focus(); }, 0);
 }
 async function trashItem(it) {
   if (!NATIVE || !it.file || !it.file.native || !it.file.fullPath) { toast('Usuwanie z dysku działa w programie na komputerze. Schowałem plik z pokazu.'); hideItem(it); return false; }
@@ -230,7 +249,7 @@ async function trashItem(it) {
   removeItem(it); toast(`🗑 „${it.name}” jest w Koszu (można go stamtąd przywrócić).`, 5000);
   return true;
 }
-function hideItem(it) { const o = ov(it.key); o.hidden = true; delete o.rej; saveO(); if (Review.on) { it.inShow = false; markTile(it); Review.badges(); Review.dirty = true; } else refresh(); }
+function hideItem(it) { const o = ov(it.key); o.hidden = true; delete o.rej; saveO(); if (Review.on) { it.inShow = false; markTile(it); Review.badges(); Review.dirty = true; } else keepPlace(it.key, () => refresh()); }
 const fmtDurL = d => { d = Math.round(d); const h = Math.floor(d / 3600), m = Math.floor(d / 60) % 60, x = d % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const DURC = new Map();
 function durOf(x) {

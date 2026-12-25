@@ -310,6 +310,10 @@ markTile = function (it) {
   } else { b.className = 'b tk none'; b.textContent = '⌀ bez daty w pliku'; b.title = 'Plik nie ma zapisanej daty zrobienia (np. przesłany Messengerem / WhatsAppem albo zapisany z internetu)'; }
   const ts = cap.querySelector('.b.ts'); if (ts) ts.after(b); else { const tm = cap.querySelector('.t'); if (tm) tm.after(b); else cap.prepend(b); }
 };
+
+/* H / X / W na kafelku: siatka nie przeskakuje */
+const gridAct47 = gridAct;
+gridAct = function (k, it) { const key = (it || byKey.get(Drawer.key) || {}).key; if (!key) return gridAct47(k, it); keepPlace(key, () => gridAct47(k, it)); };
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();
