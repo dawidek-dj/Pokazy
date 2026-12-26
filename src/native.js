@@ -325,6 +325,23 @@ Set-Content -LiteralPath '${psq(done)}' -Value ($(if ($ok) { 'OK' } else { 'FAIL
     const c = await netcheck();
     return { ok: !c.ok || !c.problem, ran: true, check: c };
   };
-  return { trash, netcheck, netfix, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
+  // rozdziały zapisane w pliku (MP3 ID3 CHAP, MP4/M4A, MKV, WEBM) — przez ffmpeg, bez dekodowania dźwięku
+  const chapters = async p => {
+    const r = await run(['-hide_banner', '-nostdin', '-i', p, '-f', 'ffmetadata', '-']);
+    const out = [], un = v => v.replace(/\\(.)/g, '$1');
+    let cur = null, tb = 1 / 1000;
+    for (const line of String(r.out || '').split(/\r?\n/)) {
+      if (line === '[CHAPTER]') { cur = { s: 0, title: '' }; tb = 1 / 1000; out.push(cur); continue; }
+      if (!cur) continue;
+      if (line.startsWith('[')) { cur = null; continue; }
+      const i = line.indexOf('='); if (i < 0) continue;
+      const k = line.slice(0, i).toLowerCase(), v = line.slice(i + 1);
+      if (k === 'timebase') { const m = v.match(/(\d+)\/(\d+)/); if (m) tb = +m[1] / +m[2]; cur.tb = tb; }
+      else if (k === 'start') cur.s = +v;
+      else if (k === 'title') cur.title = un(v).trim();
+    }
+    return out.map((c, i) => ({ t: Math.round(c.s * (c.tb || 1 / 1000) * 100) / 100, title: c.title || `Utwór ${i + 1}` }));
+  };
+  return { chapters, trash, netcheck, netfix, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
 }
 module.exports = { createNative };

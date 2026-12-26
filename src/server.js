@@ -52,6 +52,52 @@ function poiGet(url, headers) {
   poiChain = run.catch(() => { });
   return run;
 }
+/* --- składanki: lista utworów (czas + tytuł) z pliku obok (.tracklist.txt, .cue, .txt, opis) albo z rozdziałów w pliku --- */
+const tsSec = s => { const p = String(s).split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; };
+function parseTracklist(text) {
+  const out = [];
+  for (let line of String(text || '').replace(/^\ufeff/, '').split(/\r?\n/)) {
+    line = line.trim(); if (!line) continue;
+    const m = line.match(/(?<![\d:])[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])[\])]?/); if (!m) continue;
+    const t = tsSec(m[1]); if (!isFinite(t)) continue;
+    const title = (line.slice(0, m.index) + ' ' + line.slice(m.index + m[0].length)).trim()
+      .replace(/^(?:\d{1,3}\s*[.)]\s+)/, '').replace(/^[\-–—|:.,]+\s*/, '').replace(/\s*[\-–—|:,]+$/, '').replace(/\s{2,}/g, ' ').trim();
+    out.push({ t, title });
+  }
+  if (out.length < 2) return [];
+  out.sort((a, b) => a.t - b.t);
+  return out.map((c, i) => ({ t: c.t, title: c.title || `Utwór ${i + 1}` }));
+}
+function parseCue(text) {
+  const out = []; let cur = null;
+  for (const raw of String(text || '').replace(/^\ufeff/, '').split(/\r?\n/)) {
+    const l = raw.trim(), q = (l.match(/"(.*)"/) || [])[1];
+    if (/^TRACK\s/i.test(l)) { cur = { title: '', perf: '', t: null }; out.push(cur); }
+    else if (cur && /^TITLE\s/i.test(l)) cur.title = q || l.slice(6).trim();
+    else if (cur && /^PERFORMER\s/i.test(l)) cur.perf = q || l.slice(10).trim();
+    else if (cur && /^INDEX\s+0?1\s/i.test(l)) { const m = l.match(/(\d+):(\d{2}):(\d{2})/); if (m) cur.t = +m[1] * 60 + +m[2] + +m[3] / 75; }
+  }
+  const r = out.filter(c => c.t != null).map((c, i) => ({ t: c.t, title: (c.perf && c.title ? `${c.perf} – ${c.title}` : c.title || c.perf) || `Utwór ${i + 1}` }));
+  return r.length >= 2 ? r : [];
+}
+const CH_CACHE = new Map();
+async function chaptersFor(fp, native) {
+  const st = fs.statSync(fp), dir = path.dirname(fp), base = path.basename(fp, path.extname(fp));
+  const side = ['.tracklist.txt', '.cue', '.chapters.txt', '.txt', '.info.json', '.description'].map(e => path.join(dir, base + e)).filter(f => fs.existsSync(f));
+  const sig = st.size + '|' + st.mtimeMs + '|' + side.map(f => f + fs.statSync(f).mtimeMs).join('|');
+  const c = CH_CACHE.get(fp); if (c && c.sig === sig) return c.r;
+  let r = { chapters: [], src: '' };
+  for (const f of side) {
+    const txt = fs.readFileSync(f, 'utf8'); let ch = [];
+    if (f.endsWith('.cue')) ch = parseCue(txt);
+    else if (f.endsWith('.info.json')) { try { const j = JSON.parse(txt); ch = Array.isArray(j.chapters) && j.chapters.length >= 2 ? j.chapters.map((x, i) => ({ t: +x.start_time || 0, title: String(x.title || `Utwór ${i + 1}`) })) : parseTracklist(j.description || ''); } catch { } }
+    else ch = parseTracklist(txt);
+    if (ch.length) { r = { chapters: ch, src: f.endsWith('.tracklist.txt') ? 'lista' : 'plik obok', file: path.basename(f) }; break; }
+  }
+  if (!r.chapters.length && native && native.chapters) { try { const ch = await native.chapters(fp); if (ch && ch.length >= 2) r = { chapters: ch, src: 'rozdziały w pliku' }; } catch { } }
+  CH_CACHE.set(fp, { sig, r }); if (CH_CACHE.size > 300) CH_CACHE.delete(CH_CACHE.keys().next().value);
+  return r;
+}
 const safeName = s => String(s || '').normalize('NFKC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 const UP_EXT = /\.(jpe?g|png|heic|heif|webp|gif|mp4|mov|m4v|webm|3gp|mkv)$/i;
 
@@ -290,6 +336,18 @@ function createServer({ webDir, port = 8765, native = null, log = () => { }, til
         })();
         return json(res, { ok: true, root });
       }
+      if (p === '/native/chapters') {
+        if (!fp || !inRoots(fp) || !fs.existsSync(fp)) return json(res, { ok: false, chapters: [] });
+        return json(res, { ok: true, ...(await chaptersFor(fp, native)) });
+      }
+      // lista utworów składanki zapisana obok pliku: „nazwa.tracklist.txt” (czytają ją też inne programy jako zwykły tekst)
+      if (p === '/native/savetracks' && req.method === 'POST') {
+        const d = JSON.parse((await readBody(req)).toString('utf8') || '{}'), mp = String(d.path || '');
+        if (!mp || !inRoots(mp) || !fs.existsSync(mp)) return json(res, { ok: false, err: 'Plik poza programem.' }, 403);
+        const tf = path.join(path.dirname(mp), path.basename(mp, path.extname(mp)) + '.tracklist.txt');
+        try { if (d.text == null || !String(d.text).trim()) { if (fs.existsSync(tf)) fs.unlinkSync(tf); } else fs.writeFileSync(tf, '\ufeff' + String(d.text), 'utf8'); CH_CACHE.delete(mp); return json(res, { ok: true, file: path.basename(tf) }); }
+        catch (e) { return json(res, { ok: false, err: e.message }, 500); }
+      }
       // zapis playlisty .m3u8 do folderu z muzyką (tylko w folderach dodanych do programu)
       if (p === '/native/savepl' && req.method === 'POST') {
         const d = JSON.parse((await readBody(req)).toString('utf8') || '{}'), dir = String(d.dir || '');
@@ -299,7 +357,7 @@ function createServer({ webDir, port = 8765, native = null, log = () => { }, til
         try { fs.writeFileSync(fp2, String(d.text || ''), 'utf8'); return json(res, { ok: true, path: fp2 }); } catch (e) { return json(res, { ok: false, err: e.message }, 500); }
       }
       if (p === '/native/packasset' && req.method === 'POST') {
-        const dir = fromB64(q.get('dir')), name = String(q.get('name') || '').replace(/[^\w.-]/g, '');
+        const dir = fromB64(q.get('dir')), name = String(q.get('name') || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^\.+/, '').slice(0, 180);
         if (!dir || !name) return json(res, { ok: false }, 400);
         fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), await readBody(req)); return json(res, { ok: true });
       }

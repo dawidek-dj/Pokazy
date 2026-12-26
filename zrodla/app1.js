@@ -10,6 +10,7 @@ const pl = (n, one, few, many) => { const a = Math.abs(n), d = a % 10, h = a % 1
 const IMG_EXT = new Set(['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp']);
 const VID_EXT = new Set(['mp4', 'mov', 'm4v', 'webm', '3gp']);
 const AUD_EXT = new Set(['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac', 'opus']);
+const MUS_EXT = new Set([...AUD_EXT, 'mp4', 'm4v', 'webm']);
 const HOUR = 3600000;
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 

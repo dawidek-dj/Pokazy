@@ -3,6 +3,7 @@ const fsp = require('fs').promises, path = require('path');
 const IMG = new Set(['.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.avif']);
 const VID = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi', '.3gp', '.mts', '.m2ts', '.wmv']);
 const AUD = new Set(['.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus', '.wma']);
+const MUS = new Set([...AUD, '.mp4', '.m4v', '.webm', '.mka']);   // folder z muzyką: także składanki zapisane jako film
 const SKIP_DIR = /^(\$recycle\.bin|system volume information|node_modules|\.thumbnails|\.trash.*|@eadir|przygotowane|komentarze)$/i;
 // Google Takeout (plik .json obok zdjęcia) i iCloud („Photo Details.csv”): data zrobienia i miejsce
 async function sidecars(dir, ents) {
@@ -33,7 +34,7 @@ async function sidecars(dir, ents) {
   return name => { const n = name.toLowerCase(); if (byName.has(n)) return byName.get(n); const s = stems.find(([st]) => st && (n === st || n.startsWith(st) || st.startsWith(n.replace(/\.[^.]+$/, '')))); return s ? s[1] : null; };
 }
 async function scan(root, want = 'media') {
-  const out = [], okExt = want === 'audio' ? AUD : want === 'playlist' ? new Set(['.m3u', '.m3u8']) : new Set([...IMG, ...VID]);
+  const out = [], okExt = want === 'audio' ? MUS : want === 'playlist' ? new Set(['.m3u', '.m3u8']) : new Set([...IMG, ...VID]);
   async function walk(dir, rel) {
     let ents; try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
     const side = want === 'media' && ents.some(e => /\.(json|csv)$/i.test(e.name)) ? await sidecars(dir, ents.filter(e => e.isFile() && /\.(json|csv)$/i.test(e.name))) : null;

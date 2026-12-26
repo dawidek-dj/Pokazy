@@ -118,3 +118,7 @@ Budowanie na GitHubie samo sprawdza układ plików i przy błędzie wyświetla p
   w folderze z muzyką i gra dokładnie te utwory w tej kolejności. Ten sam plik otworzy VLC czy Winamp.
 - **Muzyka do części dnia:** w panelu z częściami dnia pod każdą częścią jest **🎵 Muzyka: …** — np. Ślub spokojny folder,
   Wesele taneczna playlista, przemówienia bez muzyki. Pokaz przełącza muzykę płynnie, gdy zdjęcia wchodzą w kolejną część.
+- **Składanki (wiele utworów w jednym pliku MP3 / MP4):** program czyta rozdziały zapisane w pliku albo listę z czasami
+  zapisaną obok (`.cue`, `.txt` o tej samej nazwie). „Teraz gra” i pilot pokazują wtedy bieżący utwór, a „następny utwór”
+  przeskakuje w obrębie pliku. Gdy pliku z listą nie ma: **Muzyka → 📀 Utwory w składance** — wklej listę („0:00 Wykonawca – Tytuł”)
+  albo słuchaj i klikaj **⏱ Nowy utwór od teraz** (Ctrl+Enter). Działa też dla filmu z YouTube (wklej listę z opisu).

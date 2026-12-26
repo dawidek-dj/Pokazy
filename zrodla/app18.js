@@ -248,6 +248,7 @@ async function packProject(destArg, opts) {
   const project = { app: 'pokaz-weselny', v: 1, pokazy: 3, folders: folderNames, times, fbMusic: fbm, name: projName(), type: tpl, settings: S, overrides: O2, offsets: OFFS, voices: voices.map((k, i) => ({ key: k, file: `komentarz_${i}.webm` })), guestFrom: GU.from, music, poi, placeInfo };
   const r = await (await fetch(`/native/pack?t=${NATIVE.token}`, { method: 'POST', body: JSON.stringify({ dest, name: projName(), files, project }) })).json();
   if (!r.ok) { toast(r.err || 'Nie udało się.'); return; }
+  try { if (typeof packMixLists === 'function') await packMixLists(r.root, files); } catch { }   // listy utworów składanek (iPad nie czyta rozdziałów z pliku)
   for (const [i, k] of voices.entries()) { const b = await idb.get('disp', voiceKey(k)).catch(() => null); if (b) await fetch(`/native/packasset?t=${NATIVE.token}&dir=${b64u(r.root + '/Komentarze')}&name=komentarz_${i}.webm`, { method: 'POST', body: b }); }
   const m = openModal();
   m.innerHTML = `<h3>Zabieram projekt</h3><p class="hint">Kopiuję zdjęcia, filmy i przygotowane wersje do: <b class="selectable"></b></p><div class="xprog"><div class="bar"><i></i></div><span>…</span></div><div class="row" style="justify-content:flex-end"><button class="btn small" data-close>Zamknij</button></div>`;

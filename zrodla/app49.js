@@ -179,6 +179,183 @@ async function openPlaylistMaker(dirArg, opt = {}) {
   const mf = $('#mFiles .row'); if (mf) { const x = document.createElement('button'); x.className = 'btn small'; x.type = 'button'; x.id = 'plMake'; x.textContent = '🎼 Ułóż playlistę'; x.onclick = () => openPlaylistMaker(NF.musicFolder || ''); mf.append(x); }
   const fb = $('#fbBox .row'); if (fb) { const x = document.createElement('button'); x.className = 'btn small ghost'; x.type = 'button'; x.textContent = '🎼 Ułóż playlistę'; x.onclick = () => openPlaylistMaker(S.fbMusic || NF.musicFolder || ''); fb.append(x); }
 })();
+
+/* =========================================================
+   Składanki: jeden długi plik MP3 / MP4 z wieloma utworami.
+   Tytuł bieżącego utworu z rozdziałów w pliku albo z listy z czasami (plik .tracklist.txt / .cue / .txt obok,
+   albo lista wklejona w programie — także dla filmu z YouTube). „Następny utwór” przeskakuje w obrębie składanki.
+   ========================================================= */
+const MIX = { ch: new Map(), pend: new Map(), key: '', pref: 0 };
+const mixTs = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+function mixParse(text) {
+  const out = [], sec = v => { const p = v.split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; };
+  for (let line of String(text || '').split(/\r?\n/)) {
+    line = line.trim(); if (!line) continue;
+    const m = line.match(/(?<![\d:])[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])[\])]?/); if (!m) continue;
+    const title = (line.slice(0, m.index) + ' ' + line.slice(m.index + m[0].length)).trim()
+      .replace(/^(?:\d{1,3}\s*[.)]\s+)/, '').replace(/^[\-–—|:.,]+\s*/, '').replace(/\s*[\-–—|:,]+$/, '').replace(/\s{2,}/g, ' ').trim();
+    out.push({ t: sec(m[1]), title });
+  }
+  if (out.length < 2) return [];
+  out.sort((a, c) => a.t - c.t);
+  return out.map((c, i) => ({ t: c.t, title: c.title || `Utwór ${i + 1}` }));
+}
+const mixText = ch => ch.map(c => `${mixTs(c.t)} ${c.title}`).join('\n');
+function mixLoad(f, fresh) {
+  if (!f || !f.native || !f.fullPath || !window.native) return Promise.resolve(null);
+  if (!fresh && MIX.ch.has(f.fullPath)) return Promise.resolve(MIX.ch.get(f.fullPath));
+  if (!fresh && MIX.pend.has(f.fullPath)) return MIX.pend.get(f.fullPath);
+  const pr = fetch(nurl('chapters', f.fullPath)).then(r => r.json()).catch(() => ({ chapters: [] }))
+    .then(r => { const v = { chapters: (r && r.chapters) || [], src: r && r.src || '', file: r && r.file }; MIX.ch.set(f.fullPath, v); MIX.pend.delete(f.fullPath); return v; });
+  MIX.pend.set(f.fullPath, pr); return pr;
+}
+function mixState() {
+  try {
+    if (S.musicSource === 'files' && Music.audio && Music.audio.src) {
+      const f = Music.files[Music.order[Music.idx]]; if (!f || !f.fullPath) return null;
+      const r = MIX.ch.get(f.fullPath); if (!r || r.chapters.length < 2) return null;
+      return { ch: r.chapters, t: Music.audio.currentTime || 0, key: 'f:' + f.fullPath, seek: x => { Music.audio.currentTime = x; } };
+    }
+    if (S.musicSource === 'youtube' && YTP.ready && YTP.player && YTP.player.getVideoData) {
+      const d = YTP.player.getVideoData() || {}, txt = d.video_id && (S.ytTracks || {})[d.video_id]; if (!txt) return null;
+      const ch = mixParse(txt); if (ch.length < 2) return null;
+      return { ch, t: YTP.player.getCurrentTime() || 0, key: 'y:' + d.video_id, seek: x => YTP.player.seekTo(x, true) };
+    }
+  } catch { }
+  return null;
+}
+const mixIdx = (ch, t) => { let i = 0; for (let k = 0; k < ch.length; k++) if (ch[k].t <= t + 0.3) i = k; return i; };
+// „Teraz gra” zawsze z bieżącego utworu składanki
+const songChanged50 = songChanged;
+songChanged = function (...a) { const st = mixState(); if (st) Music.title = st.ch[mixIdx(st.ch, st.t)].title; return songChanged50.apply(this, a); };
+heartbeat(() => {
+  const st = mixState(); if (!st) { MIX.key = ''; return; }
+  const i = mixIdx(st.ch, st.t), k = st.key + '#' + i; if (k === MIX.key) return;
+  MIX.key = k;
+  if (Music.title !== st.ch[i].title) { Music.title = st.ch[i].title; songChanged(); try { updHud(); Remote.push(); } catch { } }
+});
+const playFile50 = Music.playFile;
+Music.playFile = function (...a) {
+  const f = this.files[this.order[this.idx]];
+  if (f && !MIX.ch.has(f.fullPath)) mixLoad(f).then(() => { MIX.key = ''; });
+  const nx = this.order.length > 1 && this.files[this.order[(this.idx + 1) % this.order.length]]; if (nx) mixLoad(nx);
+  return playFile50.apply(this, a);
+};
+const mNext50 = Music.next, mPrev50 = Music.prev;
+Music.next = function (...a) {
+  const st = mixState();
+  if (st) { const i = mixIdx(st.ch, st.t); if (i < st.ch.length - 1) { st.seek(st.ch[i + 1].t + 0.05); MIX.key = ''; return; } }
+  return mNext50.apply(this, a);
+};
+Music.prev = function (...a) {
+  const st = mixState();
+  if (st) { const i = mixIdx(st.ch, st.t); if (st.t - st.ch[i].t > 5) { st.seek(st.ch[i].t + 0.05); MIX.key = ''; return; } if (i > 0) { st.seek(st.ch[i - 1].t + 0.05); MIX.key = ''; return; } }
+  return mPrev50.apply(this, a);
+};
+// po wczytaniu folderu: w tle sprawdź, które pliki są składankami
+async function mixScanAll() {
+  const my = ++MIX.pref, fs = Music.files.filter(f => f.native).slice(0, 400);
+  for (const f of fs) { if (my !== MIX.pref) return; await mixLoad(f); }
+  mixInfo();
+}
+function mixInfo() {
+  const inf = $('#mFilesInfo'); if (!inf || S.musicSource !== 'files') return;
+  inf.querySelector('.mixinf')?.remove();
+  const mx = Music.files.map(f => MIX.ch.get(f.fullPath)).filter(r => r && r.chapters.length >= 2); if (!mx.length) return;
+  const sp = document.createElement('span'); sp.className = 'mixinf';
+  sp.textContent = ` 📀 ${mx.length === 1 ? 'Składanka' : pl(mx.length, 'składanka', 'składanki', 'składanek')}: ${pl(mx.reduce((s, r) => s + r.chapters.length, 0), 'utwór', 'utwory', 'utworów')} — tytuły widać w „Teraz gra”.`;
+  inf.append(sp);
+}
+const setFiles50 = Music.setFiles;
+Music.setFiles = function (...a) { const r = setFiles50.apply(this, a); Promise.resolve(r).then(() => mixScanAll()).catch(() => { }); return r; };
+const syncMusicUI50 = syncMusicUI;
+syncMusicUI = function (...a) { const r = syncMusicUI50.apply(this, a); try { mixInfo(); } catch { } return r; };
+
+// okno: lista utworów składanki — sprawdź, wklej z opisu, zaznaczaj czasy podczas słuchania
+async function openMixEditor(prefPath) {
+  const b = openModal(); b.classList.add('wide');
+  const files = Music.files.filter(f => f.native && f.fullPath);
+  let ytv = null; try { if (S.musicSource === 'youtube' && YTP.ready && YTP.player) { const d = YTP.player.getVideoData() || {}; if (d.video_id) ytv = { id: d.video_id, title: d.title || d.video_id }; } } catch { }
+  if (!files.length && !ytv) { b.innerHTML = '<h3>📀 Utwory w składance</h3><p>Najpierw wybierz folder z muzyką (Muzyka → Pliki) albo włącz film z YouTube w pokazie.</p><div class="row" style="justify-content:flex-end"><button class="btn small ghost" data-close>Zamknij</button></div>'; return; }
+  b.innerHTML = `<h3>📀 Utwory w składance</h3>
+    <p class="hint">Gdy jeden plik zawiera wiele utworów, „Teraz gra” i pilot pokazują tytuł bieżącego, a „następny utwór” przeskakuje w obrębie pliku. Program czyta rozdziały zapisane w pliku (MP3, MP4, M4A) i listy z czasami zapisane obok (<b>.cue</b>, <b>.txt</b>). Jeśli ich nie ma, wklej listę, np. z opisu składanki — jedna linia na utwór: <b>0:00 Wykonawca – Tytuł</b>.</p>
+    <label class="field"><span>Plik</span><select id="mxT"></select></label>
+    <p class="hint" id="mxSt"></p>
+    <audio id="mxA" controls preload="metadata" style="width:100%;margin:4px 0 8px"></audio>
+    <div class="mxgrid">
+      <label class="field"><span>Lista utworów (czas i tytuł)</span><textarea id="mxTx" rows="12" spellcheck="false" placeholder="0:00 Wykonawca – Pierwszy utwór&#10;3:42 Wykonawca – Drugi utwór&#10;7:15 …"></textarea></label>
+      <div><div class="hint" style="margin-bottom:4px">Rozpoznane — kliknij, żeby posłuchać od tego miejsca:</div><ol class="mxprev" id="mxPv"></ol></div>
+    </div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:space-between">
+      <span class="row" style="gap:6px"><button class="btn small" type="button" id="mxNow" title="Dopisuje linię z miejscem, w którym teraz jest odtwarzanie (Ctrl+Enter)">⏱ Nowy utwór od teraz</button><button class="btn small ghost" type="button" id="mxClr">Usuń listę</button></span>
+      <span class="row" style="gap:6px"><button class="btn small ghost" data-close>Anuluj</button><button class="btn small primary" type="button" id="mxSave">💾 Zapisz</button></span>
+    </div>`;
+  const sel = b.querySelector('#mxT'), tx = b.querySelector('#mxTx'), pv = b.querySelector('#mxPv'), stEl = b.querySelector('#mxSt'), au = b.querySelector('#mxA');
+  tx.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); b.querySelector('#mxNow').click(); } });
+  for (const [i, f] of files.entries()) { const o = document.createElement('option'); o.value = 'f' + i; o.textContent = f._path || f.name; sel.append(o); }
+  if (ytv) { const o = document.createElement('option'); o.value = 'y'; o.textContent = '▶ YouTube: ' + ytv.title; sel.append(o); }
+  const cur = Music.files[Music.order[Music.idx]];
+  const pick = prefPath ? files.findIndex(f => f.fullPath === prefPath) : S.musicSource === 'youtube' && ytv ? -2 : files.indexOf(cur);
+  sel.value = pick === -2 ? 'y' : 'f' + Math.max(0, pick);
+  // bez wskazania: wybierz najdłuższy plik z listą albo bieżący
+  let T = null;
+  const timeNow = () => T && T.y ? (() => { try { return YTP.player.getCurrentTime() || 0; } catch { return 0; } })() : au.currentTime || 0;
+  const draw = () => {
+    const ch = mixParse(tx.value); pv.innerHTML = '';
+    for (const c of ch) { const li = document.createElement('li'); li.innerHTML = '<b></b> <span></span>'; li.querySelector('b').textContent = mixTs(c.t); li.querySelector('span').textContent = c.title; li.onclick = () => { if (T && T.y) { try { YTP.player.seekTo(c.t, true); } catch { } } else { au.currentTime = c.t; au.play().catch(() => { }); } }; pv.append(li); }
+    if (!ch.length) pv.innerHTML = `<li class="none">${tx.value.trim() ? 'Potrzebne są przynajmniej 2 linie z czasem, np. 0:00 i 3:42.' : '—'}</li>`;
+  };
+  tx.oninput = draw;
+  const load = async () => {
+    au.pause();
+    if (sel.value === 'y') {
+      T = { y: ytv.id }; au.hidden = true; au.removeAttribute('src');
+      tx.value = (S.ytTracks || {})[ytv.id] || '';
+      stEl.textContent = tx.value ? 'Lista zapisana w programie dla tego filmu.' : 'Dla filmów z YouTube wklej listę z opisu (rozwiń opis pod filmem i skopiuj linie z czasami). Czas „⏱” bierze z odtwarzanego filmu.';
+    } else {
+      const f = files[+sel.value.slice(1)]; T = { f }; au.hidden = false; au.src = fileURL(f);
+      stEl.textContent = 'Sprawdzam…';
+      const r = await mixLoad(f, true);
+      tx.value = r && r.chapters.length ? mixText(r.chapters) : '';
+      stEl.textContent = !r || !r.chapters.length ? 'Brak listy utworów — to zwykły pojedynczy utwór albo składanka bez rozdziałów. Wklej listę albo zaznaczaj czasy przyciskiem ⏱ podczas słuchania.'
+        : r.src === 'rozdziały w pliku' ? `✓ ${pl(r.chapters.length, 'utwór', 'utwory', 'utworów')} z rozdziałów zapisanych w pliku. Poprawki zapiszę obok jako „.tracklist.txt”.`
+        : `✓ ${pl(r.chapters.length, 'utwór', 'utwory', 'utworów')} z pliku „${r.file}”.`;
+    }
+    draw();
+  };
+  sel.onchange = load;
+  b.querySelector('#mxNow').onclick = () => {
+    const t = timeNow(), line = `${mixTs(t)} `;
+    const v = tx.value.replace(/\s+$/, ''); tx.value = (v ? v + '\n' : '') + line; tx.focus(); tx.selectionStart = tx.selectionEnd = tx.value.length; draw();
+  };
+  b.querySelector('#mxClr').onclick = () => { tx.value = ''; draw(); };
+  b.querySelector('#mxSave').onclick = async () => {
+    const ch = mixParse(tx.value), text = ch.length ? mixText(ch) + '\n' : '';
+    if (tx.value.trim() && !ch.length) { toast('Lista potrzebuje przynajmniej 2 linii z czasem.'); return; }
+    if (T.y) { const all = { ...(S.ytTracks || {}) }; if (text) all[T.y] = text; else delete all[T.y]; S.ytTracks = all; saveS(); }
+    else {
+      let r; try { r = await (await fetch(`/native/savetracks?t=${NATIVE.token}`, { method: 'POST', body: JSON.stringify({ path: T.f.fullPath, text }) })).json(); } catch (e) { r = { ok: false, err: e.message }; }
+      if (!r.ok) { toast('Nie udało się zapisać: ' + (r.err || 'błąd')); return; }
+      await mixLoad(T.f, true);
+    }
+    au.pause(); MIX.key = ''; closeModal(); mixInfo();
+    toast(text ? `📀 Zapisano listę: ${pl(ch.length, 'utwór', 'utwory', 'utworów')}.` : 'Usunięto listę utworów.', 3500);
+  };
+  await load();
+}
+(() => {
+  const mf = $('#mFiles .row'); if (mf) { const x = document.createElement('button'); x.className = 'btn small ghost'; x.type = 'button'; x.id = 'mixEd'; x.textContent = '📀 Utwory w składance'; x.onclick = () => openMixEditor(); mf.append(x); }
+  const yt = $('#ytTest'); if (yt) { const x = document.createElement('button'); x.className = 'btn small ghost'; x.type = 'button'; x.textContent = '📀 Utwory w składance'; x.title = 'Gdy film z YouTube to składanka wielu utworów — wklej listę z opisu'; x.onclick = () => openMixEditor(); yt.parentNode.append(x); }
+})();
+// zabierany projekt (pendrive, iPad): lista utworów składanek obok plików — działa też bez rozdziałów w pliku
+async function packMixLists(root, files) {
+  for (const f of files) {
+    if (!/^Muzyka( zapasowa)?\//.test(f.rel) || !/\.(mp3|m4a|aac|wav|flac|ogg|opus|mp4|m4v|webm)$/i.test(f.rel)) continue;
+    const c = await mixLoad({ native: true, fullPath: f.path }); if (!c || c.chapters.length < 2) continue;
+    const rel = f.rel.split('/'), nm = rel.pop().replace(/\.[^.]+$/, '') + '.tracklist.txt';
+    await fetch(`/native/packasset?t=${NATIVE.token}&dir=${b64u(root + '/' + rel.join('/'))}&name=${encodeURIComponent(nm)}`, { method: 'POST', body: '\ufeff' + mixText(c.chapters) + '\n' }).catch(() => { });
+  }
+}
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();

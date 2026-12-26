@@ -238,7 +238,7 @@ const Music = {
     });
   },
   setFiles(files) {
-    this.files = files.filter(f => AUD_EXT.has(extOf(f.name))).sort((a, b) => (a._path || a.name).localeCompare(b._path || b.name, 'pl', { numeric: true }));
+    this.files = files.filter(f => MUS_EXT.has(extOf(f.name))).sort((a, b) => (a._path || a.name).localeCompare(b._path || b.name, 'pl', { numeric: true }));
     this.started = false; this.order = [];
     syncMusicUI();
     toast(this.files.length ? `Wczytano: ${pl(this.files.length, 'utwór', 'utwory', 'utworów')}.` : 'Nie znalazłem plików muzycznych.');
