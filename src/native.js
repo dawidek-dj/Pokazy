@@ -280,41 +280,48 @@ function createNative({ cacheDir, ffmpegPath, log = () => { } }) {
   const netcheck = async () => {
     if (process.platform !== 'win32') return { ok: true, na: true };
     const exe = psq(process.execPath);
+    // szybko: tylko reguły o nazwie programu („Pokazy…”) i nasze — bez przeszukiwania wszystkich filtrów (to potrafi trwać minutę)
     const r = await ps(`$ErrorActionPreference='SilentlyContinue'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
 $exe='${exe}'
 $p=@(Get-NetConnectionProfile | ForEach-Object { @{ a=[string]$_.InterfaceAlias; c=[string]$_.NetworkCategory; n=[string]$_.Name } })
-$app=@(Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Enabled -eq 'True' } | ForEach-Object { @{ act=[string]$_.Action; prof=[string]$_.Profile } })
-$port=@(Get-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)' | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { [string]$_.Profile })
+$rules=@(Get-NetFirewallRule -Direction Inbound | Where-Object { $_.DisplayName -like 'Pokazy*' -and [string]$_.Enabled -eq 'True' })
+$app=@($rules | ForEach-Object { $f=($_ | Get-NetFirewallApplicationFilter).Program; @{ name=[string]$_.DisplayName; act=[string]$_.Action; prof=[string]$_.Profile; prog=[string]$f; mine=([string]$f -ieq $exe -or [string]$f -eq 'Any') } })
 $fw=@(Get-NetFirewallProfile | ForEach-Object { @{ n=[string]$_.Name; on=[string]$_.Enabled } })
-@{ profiles=$p; app=$app; port=$port; fw=$fw } | ConvertTo-Json -Depth 4 -Compress`);
-    let d; try { d = JSON.parse(r.out.trim() || '{}'); } catch { return { ok: false, err: 'Nie udało się sprawdzić zapory.' }; }
+@{ profiles=$p; app=$app; fw=$fw } | ConvertTo-Json -Depth 4 -Compress`, 60000);
+    let d; try { d = JSON.parse(r.out.trim() || 'x'); } catch { return { ok: false, err: (r.err && r.err.killed ? 'Sprawdzanie trwało za długo.' : '') + (r.errOut || r.out || (r.err && r.err.message) || '').trim().slice(0, 300) }; }
     const arr = x => Array.isArray(x) ? x : x ? [x] : [];
-    const profiles = arr(d.profiles), app = arr(d.app), port = arr(d.port), fw = arr(d.fw);
+    const profiles = arr(d.profiles), app = arr(d.app), fw = arr(d.fw);
     const allowed = new Set(); let blocked = false;
     const add = s => { for (const x of String(s).split(/,\s*/)) allowed.add(x.trim()); };
-    for (const r of app) { if (r.act === 'Block') blocked = true; else if (r.act === 'Allow') add(r.prof); }
-    for (const x of port) add(x);
+    for (const r of app) { if (r.act === 'Block' && (r.mine || /pokazy\.exe$/i.test(r.prog))) blocked = true; else if (r.act === 'Allow' && (r.mine || r.name === 'Pokazy - pilot (telefon)')) add(r.prof); }
     const fwOn = n => { const f = fw.find(x => x.n === n); return !f || f.on === 'True'; };
     const nets = profiles.map(x => { const cat = x.c === 'DomainAuthenticated' ? 'Domain' : x.c; return { name: x.n, alias: x.a, cat, ok: !fwOn(cat) || allowed.has('Any') || allowed.has(cat) }; });
-    return { ok: true, blocked, nets, problem: blocked || nets.some(n => !n.ok) };
+    return { ok: true, blocked, nets, rules: app.length, problem: blocked || nets.some(n => !n.ok) };
   };
   const netfix = async () => {
     if (process.platform !== 'win32') return { ok: true, na: true };
     const os = require('os'), fs = require('fs'), path = require('path');
-    const f = path.join(os.tmpdir(), 'pokazy-zapora.ps1'), exe = psq(process.execPath);
-    fs.writeFileSync(f, `$ErrorActionPreference='SilentlyContinue'
+    const f = path.join(os.tmpdir(), 'pokazy-zapora.ps1'), done = path.join(os.tmpdir(), 'pokazy-zapora.txt'), exe = psq(process.execPath);
+    try { fs.unlinkSync(done); } catch { }
+    // BOM — Windows PowerShell 5 bez niego czyta polskie litery w ścieżce (np. nazwa użytkownika) błędnie
+    fs.writeFileSync(f, '\ufeff' + `$ErrorActionPreference='SilentlyContinue'
 $exe='${exe}'
-Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' } | Remove-NetFirewallRule
+Get-NetFirewallRule -Direction Inbound | Where-Object { $_.DisplayName -like 'Pokazy*' -and [string]$_.Action -eq 'Block' } | Remove-NetFirewallRule
 Remove-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)'
 Remove-NetFirewallRule -DisplayName 'Pokazy - aplikacja'
 New-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765-8768 -Profile Any | Out-Null
 New-NetFirewallRule -DisplayName 'Pokazy - aplikacja' -Direction Inbound -Action Allow -Program $exe -Profile Any | Out-Null
+$ok = [bool](Get-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)')
+Set-Content -LiteralPath '${psq(done)}' -Value ($(if ($ok) { 'OK' } else { 'FAIL' })) -Encoding ASCII
 `, 'utf8');
-    const r = await ps(`try { Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"${psq(f)}"'; 'OK' } catch { 'CANCEL' }`, 120000);
+    const r = await ps(`try { Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"${psq(f)}"' -ErrorAction Stop; 'STARTED' } catch { 'CANCEL ' + $_.Exception.Message }`, 180000);
     try { fs.unlinkSync(f); } catch { }
-    if (/CANCEL/.test(r.out)) return { ok: false, cancelled: true };
+    if (/CANCEL/.test(r.out)) return { ok: false, cancelled: /cancel|anulow/i.test(r.out), err: r.out.replace(/^CANCEL\s*/, '').trim().slice(0, 300) };
+    let res = ''; try { res = fs.readFileSync(done, 'utf8').trim(); fs.unlinkSync(done); } catch { }
+    if (res !== 'OK') return { ok: false, ran: !!res, err: res ? 'Windows nie pozwolił dodać reguły zapory (może zaporą zarządza firma albo antywirus).' : 'Naprawa nie wykonała się (okno administratora nie uruchomiło skryptu).' };
     const c = await netcheck();
-    return { ok: !c.problem, check: c };
+    return { ok: !c.ok || !c.problem, ran: true, check: c };
   };
   return { trash, netcheck, netfix, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
 }

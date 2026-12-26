@@ -182,20 +182,34 @@ const catPL = c => c === 'Public' ? 'publiczna' : c === 'Private' ? 'prywatna' :
 function renderNetBox(box, c) {
   if (!c || c.na) { box.hidden = true; return; }
   box.hidden = false;
-  if (!c.ok) { box.className = 'netbox'; box.textContent = 'Nie udało się sprawdzić zapory Windows.'; return; }
+  if (!c.ok) {
+    box.className = 'netbox'; box.innerHTML = '<b>Nie udało się sprawdzić zapory Windows.</b> <small class="hint"></small><div class="row" style="margin-top:8px;gap:6px"><button class="btn small" id="netFix" type="button">🛠 Mimo to napraw połączenie z telefonem</button><button class="btn small ghost" id="netRe" type="button">↻ Sprawdź ponownie</button></div>';
+    box.querySelector('small').textContent = c.err ? 'Szczegóły: ' + c.err : '';
+    box.querySelector('#netRe').onclick = async () => { box.textContent = 'Sprawdzam zaporę Windows…'; renderNetBox(box, await netCheck(true)); };
+    bindFix(box); return;
+  }
   const nets = (c.nets || []).map(n => `„${n.name || n.alias}” (sieć ${catPL(n.cat)})`).join(', ') || 'brak';
   if (!c.problem) { box.className = 'netbox ok'; box.innerHTML = `✓ Zapora Windows przepuszcza telefon w tej sieci: <span></span>`; box.querySelector('span').textContent = nets; return; }
   box.className = 'netbox bad';
   box.innerHTML = `<b>⚠ Zapora Windows blokuje telefon</b> w tej sieci: <span></span>.<br>${c.blocked ? 'Kiedyś przy pytaniu zapory wybrano „Anuluj”/„Blokuj”.' : 'Nowe sieci (u kogoś w domu, hotspot telefonu) Windows zwykle ustawia jako publiczne — a pilot był dozwolony tylko w prywatnych.'}
     <div class="row" style="margin-top:8px"><button class="btn small primary" id="netFix" type="button">🛠 Napraw połączenie z telefonem</button></div><small class="hint">Windows zapyta o zgodę administratora — kliknij „Tak”.</small>`;
   box.querySelector('span').textContent = nets;
-  box.querySelector('#netFix').onclick = async () => {
-    const btn = box.querySelector('#netFix'); btn.disabled = true; btn.textContent = 'Naprawiam… (potwierdź okno Windows)';
-    let r = null; try { r = await (await fetch(`/native/netfix?t=${NATIVE.token}`, { method: 'POST' })).json(); } catch { }
-    if (r && r.cancelled) { toast('Anulowano — bez zgody administratora zapora zostaje bez zmian.'); btn.disabled = false; btn.textContent = '🛠 Napraw połączenie z telefonem'; return; }
-    RN.chk = r && r.check; RN.chkAt = Date.now();
-    renderNetBox(box, RN.chk || await netCheck(true));
-    toast(r && r.ok ? '✓ Naprawione — telefon może się połączyć. Zeskanuj kod jeszcze raz.' : 'Nie udało się naprawić zapory — podpowiedzi są niżej.', 7000);
+  bindFix(box);
+}
+function bindFix(box) {
+  const btn0 = box.querySelector('#netFix'); if (!btn0) return;
+  btn0.onclick = async () => {
+    const btn = box.querySelector('#netFix'), label = btn.textContent; btn.disabled = true; btn.textContent = 'Naprawiam… (potwierdź okno Windows „Tak”)';
+    let r = null; try { r = await (await fetch(`/native/netfix?t=${NATIVE.token}`, { method: 'POST' })).json(); } catch (e) { r = { ok: false, err: String(e.message || e) }; }
+    if (r && r.ok) {
+      RN.chk = r.check && r.check.ok ? r.check : null; RN.chkAt = Date.now();
+      box.className = 'netbox ok'; box.innerHTML = '✓ <b>Naprawione.</b> Zapora Windows przepuszcza teraz telefon w każdej sieci. Na telefonie odśwież stronę pilota albo zeskanuj kod jeszcze raz.';
+      toast('✓ Naprawione — telefon może się połączyć.', 6000); return;
+    }
+    btn.disabled = false; btn.textContent = label;
+    const why = r && r.cancelled ? 'Anulowano okno Windows — bez kliknięcia „Tak” zapora zostaje bez zmian.' : (r && r.err) || 'Nieznany błąd.';
+    let m = box.querySelector('.fixmsg'); if (!m) { m = document.createElement('p'); m.className = 'fixmsg warn'; box.append(m); }
+    m.textContent = 'Nie udało się: ' + why + (r && r.check && r.check.problem ? ' Zapora nadal blokuje telefon.' : '');
   };
 }
 function decorateRemote(b) {
@@ -210,6 +224,7 @@ function decorateRemote(b) {
     <li><b>Hotspot z telefonu</b>: włącz hotspot, połącz z nim laptopa, zeskanuj nowy kod. Pilot nie potrzebuje internetu — tylko YouTube.</li>
     <li>Sieci „dla gości” często blokują urządzenia między sobą — użyj zwykłej sieci albo hotspotu.</li>
     <li>W pilocie włącz „Ekran nie gaśnie” — wygaszony telefon traci połączenie.</li>
+    <li>Antywirus z własną zaporą (ESET, Norton, Avast, Bitdefender, Kaspersky) potrafi blokować telefon niezależnie od Windows — dodaj w nim wyjątek dla „Pokazy” albo na czas pokazu przełącz sieć na „zaufaną / domową”.</li>
     <li>Zapasowo zawsze działa klikacz do prezentacji / pilot Bluetooth.</li></ol>`;
   const after = b.querySelector('.qrwrap'); if (after) after.after(box, tips); else b.append(box, tips);
   netCheck().then(c => { if (box.isConnected) renderNetBox(box, c); });
