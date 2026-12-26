@@ -286,7 +286,7 @@ function createNative({ cacheDir, ffmpegPath, log = () => { } }) {
 $exe='${exe}'
 $p=@(Get-NetConnectionProfile | ForEach-Object { @{ a=[string]$_.InterfaceAlias; c=[string]$_.NetworkCategory; n=[string]$_.Name } })
 $rules=@(Get-NetFirewallRule -Direction Inbound | Where-Object { $_.DisplayName -like 'Pokazy*' -and [string]$_.Enabled -eq 'True' })
-$app=@($rules | ForEach-Object { $f=($_ | Get-NetFirewallApplicationFilter).Program; @{ name=[string]$_.DisplayName; act=[string]$_.Action; prof=[string]$_.Profile; prog=[string]$f; mine=([string]$f -ieq $exe -or [string]$f -eq 'Any') } })
+$app=@($rules | ForEach-Object { $f=[Environment]::ExpandEnvironmentVariables([string](($_ | Get-NetFirewallApplicationFilter).Program)); @{ name=[string]$_.DisplayName; act=[string]$_.Action; prof=[string]$_.Profile; prog=$f; mine=($f -ieq $exe -or $f -eq 'Any' -or $f -like '*\pokazy.exe') } })
 $fw=@(Get-NetFirewallProfile | ForEach-Object { @{ n=[string]$_.Name; on=[string]$_.Enabled } })
 @{ profiles=$p; app=$app; fw=$fw } | ConvertTo-Json -Depth 4 -Compress`, 60000);
     let d; try { d = JSON.parse(r.out.trim() || 'x'); } catch { return { ok: false, err: (r.err && r.err.killed ? 'Sprawdzanie trwało za długo.' : '') + (r.errOut || r.out || (r.err && r.err.message) || '').trim().slice(0, 300) }; }
@@ -299,7 +299,7 @@ $fw=@(Get-NetFirewallProfile | ForEach-Object { @{ n=[string]$_.Name; on=[string
     const nets = profiles.map(x => { const cat = x.c === 'DomainAuthenticated' ? 'Domain' : x.c; return { name: x.n, alias: x.a, cat, ok: !fwOn(cat) || allowed.has('Any') || allowed.has(cat) }; });
     return { ok: true, blocked, nets, rules: app.length, problem: blocked || nets.some(n => !n.ok) };
   };
-  const netfix = async () => {
+  const netfix = async (uiHook) => {
     if (process.platform !== 'win32') return { ok: true, na: true };
     const os = require('os'), fs = require('fs'), path = require('path');
     const f = path.join(os.tmpdir(), 'pokazy-zapora.ps1'), done = path.join(os.tmpdir(), 'pokazy-zapora.txt'), exe = psq(process.execPath);
@@ -315,7 +315,9 @@ New-NetFirewallRule -DisplayName 'Pokazy - aplikacja' -Direction Inbound -Action
 $ok = [bool](Get-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)')
 Set-Content -LiteralPath '${psq(done)}' -Value ($(if ($ok) { 'OK' } else { 'FAIL' })) -Encoding ASCII
 `, 'utf8');
+    try { uiHook && uiHook(true); } catch { }   // okna Pokazów w dół — okno Windows „Tak / Nie” nie schowa się pod nimi
     const r = await ps(`try { Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"${psq(f)}"' -ErrorAction Stop; 'STARTED' } catch { 'CANCEL ' + $_.Exception.Message }`, 180000);
+    try { uiHook && uiHook(false); } catch { }
     try { fs.unlinkSync(f); } catch { }
     if (/CANCEL/.test(r.out)) return { ok: false, cancelled: /cancel|anulow/i.test(r.out), err: r.out.replace(/^CANCEL\s*/, '').trim().slice(0, 300) };
     let res = ''; try { res = fs.readFileSync(done, 'utf8').trim(); fs.unlinkSync(done); } catch { }

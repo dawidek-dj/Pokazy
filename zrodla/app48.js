@@ -189,6 +189,10 @@ function renderNetBox(box, c) {
     bindFix(box); return;
   }
   const nets = (c.nets || []).map(n => `„${n.name || n.alias}” (sieć ${catPL(n.cat)})`).join(', ') || 'brak';
+  if (c.problem && Remote.clients > 0 && !c.blocked) {   // telefon właśnie jest połączony — w tej sieci działa
+    box.className = 'netbox ok'; box.innerHTML = '✓ Telefon jest połączony — w tej sieci zapora go przepuszcza. <small class="hint" style="display:block;margin-top:6px">W innych sieciach (np. u kogoś w domu albo na hotspocie) Windows może go blokować.</small><div class="row" style="margin-top:8px"><button class="btn small" id="netFix" type="button">🛠 Zezwól też w innych sieciach</button></div>';
+    bindFix(box); return;
+  }
   if (!c.problem) { box.className = 'netbox ok'; box.innerHTML = `✓ Zapora Windows przepuszcza telefon w tej sieci: <span></span>`; box.querySelector('span').textContent = nets; return; }
   box.className = 'netbox bad';
   box.innerHTML = `<b>⚠ Zapora Windows blokuje telefon</b> w tej sieci: <span></span>.<br>${c.blocked ? 'Kiedyś przy pytaniu zapory wybrano „Anuluj”/„Blokuj”.' : 'Nowe sieci (u kogoś w domu, hotspot telefonu) Windows zwykle ustawia jako publiczne — a pilot był dozwolony tylko w prywatnych.'}
@@ -199,8 +203,10 @@ function renderNetBox(box, c) {
 function bindFix(box) {
   const btn0 = box.querySelector('#netFix'); if (!btn0) return;
   btn0.onclick = async () => {
-    const btn = box.querySelector('#netFix'), label = btn.textContent; btn.disabled = true; btn.textContent = 'Naprawiam… (potwierdź okno Windows „Tak”)';
+    const btn = box.querySelector('#netFix'), label = btn.textContent; btn.disabled = true; btn.textContent = 'Czekam na okno Windows — kliknij w nim „Tak”…';
+    let hm = box.querySelector('.fixhint'); if (!hm) { hm = document.createElement('p'); hm.className = 'hint fixhint'; box.append(hm); } hm.textContent = 'Okna Pokazów zminimalizują się na chwilę. Jeśli okna Windows nie widać — kliknij migającą ikonę (tarcza) na pasku zadań.';
     let r = null; try { r = await (await fetch(`/native/netfix?t=${NATIVE.token}`, { method: 'POST' })).json(); } catch (e) { r = { ok: false, err: String(e.message || e) }; }
+    { const hm = box.querySelector('.fixhint'); if (hm) hm.remove(); }
     if (r && r.ok) {
       RN.chk = r.check && r.check.ok ? r.check : null; RN.chkAt = Date.now();
       box.className = 'netbox ok'; box.innerHTML = '✓ <b>Naprawione.</b> Zapora Windows przepuszcza teraz telefon w każdej sieci. Na telefonie odśwież stronę pilota albo zeskanuj kod jeszcze raz.';

@@ -40,6 +40,17 @@ function externalDisplay(win) {
 
 async function startServer() {
   native = createNative({ cacheDir: path.join(dataDir, 'cache'), ffmpegPath: ffmpegPath(), log });
+  // naprawa zapory: na czas okna Windows „Tak / Nie” zminimalizuj okna Pokazów (inaczej to okno chowa się pod nimi)
+  let uiSaved = null;
+  native.uiHook = on => {
+    if (on) {
+      uiSaved = BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && w.isVisible() && !w.isMinimized()).map(w => ({ w, top: w.isAlwaysOnTop() }));
+      for (const x of uiSaved) { try { x.w.setAlwaysOnTop(false); x.w.minimize(); } catch { } }
+    } else {
+      for (const x of uiSaved || []) { try { x.w.restore(); if (x.top) x.w.setAlwaysOnTop(true, 'screen-saver'); } catch { } }
+      uiSaved = null; try { mainWin && mainWin.focus(); } catch { }
+    }
+  };
   for (const p of [8765, 8766, 8767, 8768]) {
     server = createServer({ webDir: path.join(__dirname, '..', 'web'), port: p, native, log, tileDir: path.join(dataDir, 'cache', 'mapa'),
       exporter: createExporter({ ffmpegPath: ffmpegPath(), cacheDir: path.join(dataDir, 'cache'), native, log }), importer: createImporter({ log }), albumer: createAlbumer({ native, log }), copier: createCopier({ log }), buildMosaic, drives, tmpDir: path.join(dataDir, 'cache') });
