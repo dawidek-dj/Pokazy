@@ -33,7 +33,7 @@ async function sidecars(dir, ents) {
   return name => { const n = name.toLowerCase(); if (byName.has(n)) return byName.get(n); const s = stems.find(([st]) => st && (n === st || n.startsWith(st) || st.startsWith(n.replace(/\.[^.]+$/, '')))); return s ? s[1] : null; };
 }
 async function scan(root, want = 'media') {
-  const out = [], okExt = want === 'audio' ? AUD : new Set([...IMG, ...VID]);
+  const out = [], okExt = want === 'audio' ? AUD : want === 'playlist' ? new Set(['.m3u', '.m3u8']) : new Set([...IMG, ...VID]);
   async function walk(dir, rel) {
     let ents; try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
     const side = want === 'media' && ents.some(e => /\.(json|csv)$/i.test(e.name)) ? await sidecars(dir, ents.filter(e => e.isFile() && /\.(json|csv)$/i.test(e.name))) : null;

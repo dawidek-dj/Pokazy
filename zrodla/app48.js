@@ -344,6 +344,112 @@ heartbeat(() => {
   if (playing && Music.title) { NPR.until = 0; songChanged(); }
 });
 
+
+/* =========================================================
+   Lokalne playlisty .m3u8 / .m3u (Winamp, VLC, foobar, własne programy):
+   kolejność utworów i tytuły z pliku playlisty w folderze z muzyką (także w muzyce zapasowej)
+   ========================================================= */
+const normT = t => cleanTitle(String(t || '')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/[^a-z0-9]+/g, ' ').trim();
+function parseM3U(text) {
+  const out = []; let title = null, dur = null;
+  for (let line of String(text).replace(/^\ufeff/, '').split(/\r?\n/)) {
+    line = line.trim(); if (!line) continue;
+    const m = line.match(/^#EXTINF:\s*(-?\d+(?:\.\d+)?)?[^,]*,(.*)$/i);
+    if (m) { dur = m[1] ? +m[1] : null; title = m[2].trim(); continue; }
+    if (line.startsWith('#')) continue;
+    let p = line; try { if (/%[0-9a-f]{2}/i.test(p)) p = decodeURIComponent(p); } catch { }
+    p = p.replace(/^file:\/\/\/?/i, '').replace(/\\/g, '/');
+    out.push({ path: p, base: p.split('/').pop().toLowerCase(), title, dur }); title = null; dur = null;
+  }
+  return out;
+}
+async function applyPlaylist(list) {
+  const nat = list.filter(f => f && f.native && f.fullPath); if (!nat.length || !window.__scanFolder) return null;
+  const sep = nat[0].fullPath.includes('\\') ? '\\' : '/';
+  const dirs = [...new Set(nat.map(f => f.fullPath.slice(0, f.fullPath.lastIndexOf(sep))))].sort((a, b) => a.length - b.length);
+  let pls = []; try { pls = await window.__scanFolder(dirs[0], 'playlist'); } catch { }
+  if (!pls.length) return null;
+  const byBase = new Map(), byRel = new Map();
+  for (const f of list) { byBase.set(f.name.toLowerCase(), f); byRel.set(String(f._path || f.name).toLowerCase(), f); }
+  let best = null;
+  for (const pl of pls.sort((a, b) => (a._path || a.name).split('/').length - (b._path || b.name).split('/').length)) {
+    let text = ''; try { text = await (await fetch(nurl('file', pl.fullPath))).text(); } catch { continue; }
+    const ents = parseM3U(text), plDir = String(pl._path || pl.name).replace(/[^/]*$/, '').toLowerCase();
+    const hit = [];
+    for (const e of ents) {
+      const rel = (plDir + e.path.replace(/^\.\//, '')).toLowerCase();
+      const f = byRel.get(rel) || byRel.get(e.path.toLowerCase()) || byBase.get(e.base);
+      if (f && !hit.some(h => h.f === f)) hit.push({ f, title: e.title });
+    }
+    if (hit.length && (!best || hit.length > best.hit.length)) best = { pl, hit };
+  }
+  if (!best || best.hit.length < Math.min(3, list.length)) return null;
+  for (const h of best.hit) if (h.title) h.f.plTitle = h.title;
+  const inPl = new Set(best.hit.map(h => h.f));
+  const ordered = [...best.hit.map(h => h.f), ...list.filter(f => !inPl.has(f))];
+  if (Music.files === list || Music.files.length === list.length) {
+    const cur = Music.started && Music.audio ? Music.files[Music.order[Music.idx]] : null;
+    Music.files = ordered;
+    if (cur) { Music.order = ordered.map((_, i) => i); Music.idx = Math.max(0, ordered.indexOf(cur)); }
+    Music.playlist = { name: best.pl.name.replace(/\.m3u8?$/i, ''), n: best.hit.length };
+    try { syncMusicUI(); } catch { }
+  }
+  return Music.playlist;
+}
+const setFiles49 = Music.setFiles.bind(Music);
+Music.setFiles = function (files) {
+  this.playlist = null; setFiles49(files);
+  const list = this.files;
+  this.plReady = applyPlaylist(list).then(p => { if (p) toast(`🎵 Playlista „${p.name}”: ${pl(p.n, 'utwór', 'utwory', 'utworów')} w kolejności z pliku playlisty.`, 4000); return p; }).catch(() => null);
+  return this.plReady;
+};
+const playFile49 = Music.playFile;
+Music.playFile = function (...a) {
+  const r = playFile49.apply(this, a);
+  const f = this.files[this.order[this.idx]];
+  if (f && f.plTitle && this.title !== f.plTitle) { this.title = f.plTitle; songChanged(); }
+  return r;
+};
+// tytuł z nazwy pliku: bez numeru utworu na początku („01 - Tytuł”)
+const cleanTitle49 = cleanTitle;
+cleanTitle = function (t) { return cleanTitle49(String(t || '').replace(/^\s*\d{1,3}\s*[-–.)]\s+/, '')); };
+const syncMusicUI49 = syncMusicUI;
+syncMusicUI = function (...a) {
+  const r = syncMusicUI49.apply(this, a);
+  const inf = $('#mFilesInfo'); if (inf && Music.files.length && Music.playlist) inf.textContent = `Wczytano: ${pl(Music.files.length, 'utwór', 'utwory', 'utworów')} · kolejność z playlisty „${Music.playlist.name}”.`;
+  return r;
+};
+// muzyka zapasowa po YouTube: zacznij od tego samego utworu, jeśli jest w folderze
+function findSameSong(title) {
+  const t = normT(title); if (!t) return null;
+  const words = new Set(t.split(' ').filter(w => w.length > 2));
+  let best = null, bs = 0;
+  for (const f of Music.files) {
+    const n = normT(f.plTitle || f.name.replace(/\.[^.]+$/, ''));
+    if (!n) continue;
+    let sc = n === t ? 1 : (n.includes(t) || t.includes(n)) ? 0.9 : 0;
+    if (!sc && words.size) { const w2 = n.split(' ').filter(w => w.length > 2); sc = w2.filter(w => words.has(w)).length / Math.max(words.size, w2.length); }
+    if (sc > bs) { bs = sc; best = f; }
+  }
+  return bs >= 0.6 ? best : null;
+}
+const musicFallback49 = musicFallback;
+musicFallback = async function (why) {
+  let ytTitle = ''; try { ytTitle = (YTP.player && (YTP.player.getVideoData() || {}).title) || Music.title || ''; } catch { }
+  let ytPos = 0; try { ytPos = YTP.player ? Math.floor(YTP.player.getCurrentTime() || 0) : 0; } catch { }
+  const setF = Music.setFiles;
+  // poczekaj na playlistę i ustaw ten sam utwór, zanim muzyka zapasowa ruszy
+  Music.setFiles = function (files) { const p = setF.call(this, files); this._fbWait = p; return p; };
+  const swr = Music.switchSource;
+  Music.switchSource = async function (...a) {
+    Music.switchSource = swr;
+    try { await Music._fbWait; } catch { }
+    const f = findSameSong(ytTitle);
+    if (f) { Music.resumeFile = f.name; if (ytPos > 5) { MRES.at = ytPos; MRES.until = Date.now() + 30000; } }
+    return swr.apply(this, a);
+  };
+  try { return await musicFallback49(why); } finally { Music.setFiles = setF; if (Music.switchSource !== swr) Music.switchSource = swr; }
+};
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();

@@ -235,8 +235,10 @@ async function packProject(destArg, opts) {
   // muzyka z folderu na laptopie jedzie razem z projektem (Pliki/Muzyka)
   let music = false;
   if (NF.musicFolder && window.__scanFolder) { try { for (const f of await window.__scanFolder(NF.musicFolder, 'audio')) { files.push({ path: f.fullPath, rel: `Muzyka/${f._path || f.name}` }); music = true; } } catch { } }
+  if (music) { try { for (const f of await window.__scanFolder(NF.musicFolder, 'playlist')) files.push({ path: f.fullPath, rel: `Muzyka/${f._path || f.name}` }); } catch { } }   // playlista .m3u8 (kolejność i tytuły)
   let fbm = false;   // muzyka zapasowa (gdy YouTube nie działa)
   if (S.fbMusic && S.fbMusic !== NF.musicFolder && window.__scanFolder) { try { for (const f of await window.__scanFolder(S.fbMusic, 'audio')) { files.push({ path: f.fullPath, rel: `Muzyka zapasowa/${f._path || f.name}` }); fbm = true; } } catch { } }
+  if (fbm) { try { for (const f of await window.__scanFolder(S.fbMusic, 'playlist')) files.push({ path: f.fullPath, rel: `Muzyka zapasowa/${f._path || f.name}` }); } catch { } }
   // nazwy obiektów (sala, kościół…) już pobrane — na iPadzie / innym laptopie bez internetu
   const poi = {}; if (typeof POI !== 'undefined') for (const it of showList) if (it.gps) { const k = poiCell(it.gps); if (POI.cache[k]) poi[k] = POI.cache[k]; }
   // karty miejsc: kraj, pogoda, ciekawostki — już pobrane
