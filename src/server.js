@@ -290,6 +290,14 @@ function createServer({ webDir, port = 8765, native = null, log = () => { }, til
         })();
         return json(res, { ok: true, root });
       }
+      // zapis playlisty .m3u8 do folderu z muzyką (tylko w folderach dodanych do programu)
+      if (p === '/native/savepl' && req.method === 'POST') {
+        const d = JSON.parse((await readBody(req)).toString('utf8') || '{}'), dir = String(d.dir || '');
+        const name = String(d.name || 'Playlista').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 80) || 'Playlista';
+        if (!dir || !inRoots(dir) || !fs.existsSync(dir)) return json(res, { ok: false, err: 'Folder poza programem.' }, 403);
+        const fp2 = path.join(dir, name + '.m3u8');
+        try { fs.writeFileSync(fp2, String(d.text || ''), 'utf8'); return json(res, { ok: true, path: fp2 }); } catch (e) { return json(res, { ok: false, err: e.message }, 500); }
+      }
       if (p === '/native/packasset' && req.method === 'POST') {
         const dir = fromB64(q.get('dir')), name = String(q.get('name') || '').replace(/[^\w.-]/g, '');
         if (!dir || !name) return json(res, { ok: false }, 400);

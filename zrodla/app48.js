@@ -381,12 +381,14 @@ async function applyPlaylist(list) {
       const f = byRel.get(rel) || byRel.get(e.path.toLowerCase()) || byBase.get(e.base);
       if (f && !hit.some(h => h.f === f)) hit.push({ f, title: e.title });
     }
-    if (hit.length && (!best || hit.length > best.hit.length)) best = { pl, hit };
+    const mine = /^#POKAZY:/mi.test(text), mt = +pl.lastModified || 0;   // playlista z kreatora: wygrywa najnowsza
+    if (!hit.length) continue;
+    if (!best || (mine && (!best.mine || mt > best.mt)) || (!mine && !best.mine && hit.length > best.hit.length)) best = { pl, hit, mine, mt, only: mine && /^#POKAZY:.*tylko/mi.test(text) };
   }
-  if (!best || best.hit.length < Math.min(3, list.length)) return null;
+  if (!best || (!best.mine && best.hit.length < Math.min(3, list.length))) return null;
   for (const h of best.hit) if (h.title) h.f.plTitle = h.title;
   const inPl = new Set(best.hit.map(h => h.f));
-  const ordered = [...best.hit.map(h => h.f), ...list.filter(f => !inPl.has(f))];
+  const ordered = best.only ? best.hit.map(h => h.f) : [...best.hit.map(h => h.f), ...list.filter(f => !inPl.has(f))];   // „tylko te” — odznaczone w kreatorze nie grają
   if (Music.files === list || Music.files.length === list.length) {
     const cur = Music.started && Music.audio ? Music.files[Music.order[Music.idx]] : null;
     Music.files = ordered;
@@ -450,20 +452,117 @@ musicFallback = async function (why) {
   };
   try { return await musicFallback49(why); } finally { Music.setFiles = setF; if (Music.switchSource !== swr) Music.switchSource = swr; }
 };
-// start
-Hist.last = JSON.stringify(O);
-bindSettings();
-bindExtraSettings();
-renderSidebar();
-renderTimeline();
-renderHeader();
-renderReopen();
-updUndoUI();
-updMVUI();
-updGReqUI();
-updProjUI();
-updGPUI();
-for (const P of Picker.inst) Picker.render(P);
-if (location.protocol === 'file:') $('#fileWarn').hidden = false;
-Remote.init();
-if (!NATIVE) offerRecovery();
+
+/* =========================================================
+   Muzyka do części dnia: np. Ślub — spokojna playlista, Wesele — taneczna, Oczepiny — inna.
+   Pokaz sam przełącza muzykę (z płynnym wyciszeniem), gdy zdjęcia wchodzą w kolejną część.
+   ========================================================= */
+const PM = { base: null, curKey: '', label: undefined, busy: false, t: 0 };
+const pmOf = label => (S.partMusic || {})[label] || null;
+const pmOn = () => S.partMusic && Object.keys(S.partMusic).length > 0;
+function pmDesc(m) { return !m ? 'jak w ustawieniach „Muzyka”' : m.src === 'files' ? `📁 ${baseName(m.dir)}` : m.src === 'youtube' ? '▶ playlista YouTube' : m.src === 'none' ? '🔇 bez muzyki' : '—'; }
+function curPartLabel() {
+  const s = slides[Show.idx]; if (!s) return PM.label;
+  const t = (s.items && s.items[0] && s.items[0].t) || s.t; if (!t) return PM.label;
+  const d = dayList[dayIndexOf(t)]; return d ? d.label : PM.label;
+}
+async function quietSetFiles(fs) { const t0 = toast; toast = () => { }; try { await Music.setFiles(fs); } finally { toast = t0; } }
+async function pmApply(label) {
+  const m = pmOf(label), want = m || PM.base; if (!want) return;
+  const key = JSON.stringify(want); if (PM.curKey === key) return;
+  PM.busy = true;
+  try {
+    if (want.src === 'files') {
+      let fs = []; try { fs = await window.__scanFolder(want.dir, 'audio'); } catch { }
+      if (!fs.length) { flash(`🎵 ${label}: w folderze „${baseName(want.dir)}” nie ma muzyki — gra dalej obecna`); PM.curKey = key; return; }
+      if (Music.started && Music.on && !Music.suppressed) await Music.fade(0, 1200);
+      await quietSetFiles(fs);
+    } else if (Music.started && Music.on && !Music.suppressed) await Music.fade(0, 1200);
+    if (want.src === 'youtube') { S.ytUrl = want.yt; YTP.cur = null; }
+    S.musicSource = want.src;
+    const r = [...$$('input[name=msrc]')].find(x => x.value === want.src); if (r) r.checked = true;
+    try { syncMusicUI(); } catch { }
+    FB.active = false; PM.curKey = key;
+    await Music.switchSource();
+    if (m) flash(`🎵 ${label}: ${pmDesc(m)}`);
+  } finally { PM.busy = false; }
+}
+heartbeat(() => {
+  if (!Show.on || !pmOn() || PM.busy || Date.now() - PM.t < 800) return;
+  PM.t = Date.now();
+  const label = curPartLabel(); if (label === PM.label) return;
+  PM.label = label; pmApply(label);
+});
+const startShow49 = startShow;
+startShow = async function (...a) {
+  PM.base = { src: S.musicSource, yt: S.ytUrl, dir: S.musicSource === 'files' ? NF.musicFolder : undefined };
+  PM.curKey = JSON.stringify(PM.base); PM.label = undefined;
+  return startShow49.apply(this, a);
+};
+const exitShow49 = exitShow;
+exitShow = function (...a) {
+  const wasOn = Show.on, r = exitShow49.apply(this, a);
+  if (wasOn && PM.base && pmOn() && PM.curKey !== JSON.stringify(PM.base)) {   // po pokazie wróć do zwykłych ustawień muzyki
+    const b = PM.base; S.musicSource = b.src; if (b.yt != null) S.ytUrl = b.yt; saveS();
+    const rr = [...$$('input[name=msrc]')].find(x => x.value === b.src); if (rr) rr.checked = true;
+    if (b.src === 'files' && NF.musicFolder && window.__scanFolder) window.__scanFolder(NF.musicFolder, 'audio').then(quietSetFiles).catch(() => { });
+    try { syncMusicUI(); } catch { }
+    PM.curKey = JSON.stringify(b);
+  }
+  return r;
+};
+function openPartMusic(label) {
+  const m = pmOf(label) || { src: '' };
+  const b = openModal();
+  b.innerHTML = `<h3>🎵 Muzyka w części „<span></span>”</h3>
+    <p class="hint">Gdy pokaz dojdzie do zdjęć z tej części, muzyka płynnie się przełączy. Po części bez ustawionej muzyki wraca ta z panelu „Muzyka”.</p>
+    <label class="chk"><input type="radio" name="pmS" value=""> <span>Jak w ustawieniach „Muzyka” (bez zmiany)</span></label>
+    <label class="chk"><input type="radio" name="pmS" value="files"> <span>Folder z muzyką (MP3 / M4A; kolejność z playlisty .m3u8, jeśli jest)</span></label>
+    <div class="row" style="padding-left:28px;gap:8px;flex-wrap:wrap" id="pmF"><button class="btn small" type="button" id="pmPick">📁 Wybierz folder</button><span class="hint" id="pmDir"></span><button class="btn small ghost" type="button" id="pmPl">🎼 Ułóż playlistę</button></div>
+    <label class="chk"><input type="radio" name="pmS" value="youtube"> <span>Playlista YouTube (potrzebny internet)</span></label>
+    <div style="padding-left:28px"><input type="url" id="pmYT" placeholder="https://www.youtube.com/playlist?list=…" style="width:100%"></div>
+    <label class="chk"><input type="radio" name="pmS" value="none"> <span>Bez muzyki (np. przemówienia, filmy z dźwiękiem)</span></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn small ghost" data-close>Anuluj</button><button class="btn small primary" id="pmOk" type="button">Zapisz</button></div>`;
+  b.querySelector('h3 span').textContent = label;
+  let dir = m.src === 'files' ? m.dir : '';
+  const upd = () => { b.querySelector('#pmDir').textContent = dir ? '„' + baseName(dir) + '”' : 'nie wybrano'; };
+  b.querySelector(`input[name=pmS][value="${m.src || ''}"]`).checked = true;
+  b.querySelector('#pmYT').value = m.src === 'youtube' ? m.yt : '';
+  b.querySelector('#pmYT').addEventListener('input', () => { b.querySelector('input[name=pmS][value=youtube]').checked = true; });
+  b.querySelector('#pmYT').addEventListener('keydown', e => e.stopPropagation());
+  const pk = b.querySelector('#pmPick');
+  if (!window.native) { pk.disabled = true; pk.title = 'Folder z dysku — w programie na komputerze'; }
+  pk.onclick = async () => {
+    const d = await NATIVE.pickFolder(); if (!d) return;
+    let n = 0; try { n = (await window.__scanFolder(d, 'audio')).length; } catch { }
+    if (!n) { toast('W tym folderze nie ma plików muzycznych.'); return; }
+    dir = d; upd(); b.querySelector('input[name=pmS][value=files]').checked = true; toast(`${pl(n, 'utwór', 'utwory', 'utworów')} w „${baseName(d)}”.`);
+  };
+  const pp = b.querySelector('#pmPl'); if (!window.native) pp.disabled = true;
+  pp.onclick = async () => { let d = dir; if (!d) { d = await NATIVE.pickFolder(); if (!d) return; } openPlaylistMaker(d, { part: label }); };
+  upd();
+  b.querySelector('#pmOk').onclick = () => {
+    const v = (b.querySelector('input[name=pmS]:checked') || {}).value || '';
+    const pmAll = { ...(S.partMusic || {}) };
+    if (!v) delete pmAll[label];
+    else if (v === 'files') { if (!dir) { toast('Wybierz folder z muzyką.'); return; } pmAll[label] = { src: 'files', dir }; }
+    else if (v === 'youtube') { const y = b.querySelector('#pmYT').value.trim(); const pr = parseYT(y); if (!pr.list && !pr.v) { toast('Wklej link do playlisty albo filmu z YouTube.'); return; } pmAll[label] = { src: 'youtube', yt: y }; }
+    else pmAll[label] = { src: 'none' };
+    S.partMusic = pmAll; saveS(); closeModal(); renderParts();
+    if (Show.on) { PM.label = undefined; }
+    toast(`🎵 ${label}: ${pmDesc(pmAll[label])}`, 3000);
+  };
+}
+const renderParts49 = renderParts;
+renderParts = function (...a) {
+  const r = renderParts49.apply(this, a);
+  const rows = [...$$('#dayLabels .partrow')], parts = sortedParts();
+  rows.forEach((row, i) => {
+    const p = parts[i]; if (!p || row.querySelector('.pmbtn')) return;
+    const label = (p.label || '').trim() || `Część ${i + 1}`, m = pmOf(label);
+    const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'linkbtn pmbtn' + (m ? ' on' : '');
+    bt.textContent = `🎵 Muzyka: ${pmDesc(m)}`; bt.onclick = () => openPartMusic(label);
+    row.append(bt);
+  });
+  return r;
+};

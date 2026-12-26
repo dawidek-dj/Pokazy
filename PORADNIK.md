@@ -113,3 +113,8 @@ Budowanie na GitHubie samo sprawdza układ plików i przy błędzie wyświetla p
   w programie Pokazy **Kopia ustawień → Wczytaj kopię**. Poprawki godzin, obroty i ulubione przejdą na te same pliki.
 - **Diagnostyka:** `Ctrl+Shift+I` otwiera narzędzia (przydatne, gdy poproszę o zrzut błędów).
   Dziennik programu: plik `pokazy.log` w folderze danych.
+- **Playlista z własnych plików:** panel **Muzyka → Pliki → 🎼 Ułóż playlistę**. Ułóż kolejność (przeciąganie, ▲▼,
+  wg tytułu / wykonawcy / losowo), odznacz utwory, które mają nie grać, popraw tytuły. Program zapisuje plik `.m3u8`
+  w folderze z muzyką i gra dokładnie te utwory w tej kolejności. Ten sam plik otworzy VLC czy Winamp.
+- **Muzyka do części dnia:** w panelu z częściami dnia pod każdą częścią jest **🎵 Muzyka: …** — np. Ślub spokojny folder,
+  Wesele taneczna playlista, przemówienia bez muzyki. Pokaz przełącza muzykę płynnie, gdy zdjęcia wchodzą w kolejną część.
