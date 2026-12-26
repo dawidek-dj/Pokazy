@@ -9,8 +9,8 @@ const baseName = p => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop(
 /* ---------- 1. wznów czy od początku + pozycja muzyki ---------- */
 function musicNow() {
   try {
-    if (S.musicSource === 'youtube' && YTP.ready && YTP.player) { const yi = Music.ytInfo(); return { src: 'youtube', yt: yi && yi.i >= 0 ? yi.i : null, pos: Math.floor(YTP.player.getCurrentTime() || 0) }; }
-    if (S.musicSource === 'files' && Music.audio) { const f = Music.files[Music.order[Music.idx]]; return { src: 'files', file: f ? f.name : null, pos: Math.floor(Music.audio.currentTime || 0) }; }
+    if (S.musicSource === 'youtube' && YTP.ready && YTP.player) { const yi = Music.ytInfo(), d = YTP.player.getVideoData() || {}; return { src: 'youtube', yt: yi && yi.i >= 0 ? yi.i : null, pos: Math.floor(YTP.player.getCurrentTime() || 0), title: cleanTitle(d.title || Music.title || '') }; }
+    if (S.musicSource === 'files' && Music.audio) { const f = Music.files[Music.order[Music.idx]]; return { src: 'files', file: f ? f.name : null, pos: Math.floor(Music.audio.currentTime || 0), title: cleanTitle(Music.title || (f ? f.name.replace(/\.[^.]+$/, '') : '')) }; }
   } catch { }
   return null;
 }
@@ -52,24 +52,97 @@ function prepMusic(resume) {
     if (S.musicSource === 'files') Music.started = false;
   }
 }
-function openStartChoice(si, it) {
+// element, od którego da się zacząć: jeśli sam jest poza pokazem — najbliższy następny w pokazie
+function showTarget(it) { if (!it) return null; if (it.inShow) return it; return showList.find(x => x.t >= it.t) || showList[showList.length - 1] || null; }
+function startFrom(it) { const t = showTarget(it); if (!t) return; prepMusic(true); askStart(slideIndexOfItem(t)); }
+function openStartChoice(si, it, sel) {
   const b = openModal();
-  const n = slides.filter(s => s.items).length, k = slides.slice(0, si + 1).filter(s => s.items).length;
-  const m = (LS.get('session', null) || {}).music;
+  const n = slides.filter(s => s.items).length, num = i => slides.slice(0, i + 1).filter(s => s.items).length;
+  const m = (LS.get('session', null) || {}).music, mus = m && m.src === S.musicSource && S.musicSource !== 'none';
+  const st = sel ? showTarget(sel) : null, ssi = st ? slideIndexOfItem(st) : -1;
   b.innerHTML = `<h3>▶ Rozpocznij pokaz</h3>
-    <p>Ten pokaz był już włączony — zatrzymał się na zdjęciu z <b>${fmtHM(it.t)}</b> (${k} z ${n}).</p>
-    <button class="choice def" data-c="resume" type="button"><b>▶ Wznów od ${fmtHM(it.t)}</b><span>${m && m.src === S.musicSource && S.musicSource !== 'none' ? 'Muzyka wróci w tym samym miejscu utworu.' : 'Dalej od tego samego miejsca.'}</span></button>
+    ${it ? `<p>Ten pokaz był już włączony — zatrzymał się na zdjęciu z <b>${fmtHM(it.t)}</b> (${num(si)} z ${n}).</p>` : ''}
+    ${it ? `<button class="choice" data-c="resume" type="button"><b>▶ Wznów od ${fmtHM(it.t)}</b><span class="rsm"></span></button>` : ''}
+    ${st ? `<button class="choice" data-c="sel" type="button"><b>🎯 Od zaznaczonego: ${fmtHM(st.t)}</b><span></span></button>` : ''}
     <button class="choice" data-c="start" type="button"><b>⟲ Od początku</b><span>Pokaz od pierwszego slajdu${S.musicSource !== 'none' ? ', muzyka od pierwszego utworu' : ''}.</span></button>
     <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn small ghost" data-close>Anuluj</button></div>`;
-  b.querySelector('[data-c=resume]').onclick = () => { closeModal(); prepMusic(true); askStart(si); };
+  const rsm = b.querySelector('.rsm');
+  if (rsm) rsm.textContent = mus ? (m.title ? `Muzyka wróci: ♪ „${m.title}” od ${Math.floor(m.pos / 60)}:${String(m.pos % 60).padStart(2, '0')}` : 'Muzyka wróci w tym samym miejscu utworu.') : 'Dalej od tego samego miejsca.';
+  if (st) b.querySelector('[data-c=sel] span').textContent = `${st.name}${st !== sel ? ' (zaznaczony plik jest poza pokazem — najbliższy następny)' : ''} · ${num(ssi)} z ${n}`;
+  const rs = b.querySelector('[data-c=resume]'); if (rs) rs.onclick = () => { closeModal(); prepMusic(true); askStart(si); };
+  const sb = b.querySelector('[data-c=sel]'); if (sb) sb.onclick = () => { closeModal(); prepMusic(true); askStart(ssi); };
   b.querySelector('[data-c=start]').onclick = () => { closeModal(); prepMusic(false); askStart(0); };
+  (rs || sb).classList.add('def');
   setTimeout(() => { const f = b.querySelector('.choice.def'); if (f) f.focus(); }, 30);
 }
 $('#startBtn').onclick = () => {
   const pos = LS.get('pos', null), it = pos && byKey.get(pos.key);
   const si = it && it.inShow ? slideIndexOfItem(it) : 0;
-  if (si > 0) openStartChoice(si, it); else { prepMusic(false); askStart(0); }
+  const sel = Drawer.key && byKey.get(Drawer.key) && tiles.get(Drawer.key) ? byKey.get(Drawer.key) : null;
+  if (si > 0 || sel) openStartChoice(si, si > 0 ? it : null, sel); else { prepMusic(false); askStart(0); }
 };
+
+/* ---------- menu pod prawym przyciskiem na zdjęciu w siatce ---------- */
+const CTX = { at: 0 };
+function closeCtx(e) { if (e && e.type === 'scroll' && Date.now() - CTX.at < 600) return; if (e && e.type === 'blur' && e.target !== window) return; const m = $('#ctxMenu'); if (m) m.remove(); }
+function openCtx(it, x, y) {
+  closeCtx();
+  const o = O[it.key] || {}, v = vers()[0];
+  const m = document.createElement('div'); m.id = 'ctxMenu'; m.className = 'ctxmenu'; m.setAttribute('role', 'menu');
+  const rows = [
+    ['play', `▶ Odtwórz pokaz od tego miejsca${it.inShow ? '' : ' (najbliższe w pokazie)'}`],
+    ['review', '⚡ Szybki przegląd od tego miejsca'],
+    '-',
+    ['hide', it.inShow ? '👁 Schowaj z pokazu' : '👁 Przywróć do pokazu', 'H'],
+    ['fav', o.fav ? '★ Usuń z ulubionych' : '☆ Dodaj do ulubionych', 'U'],
+    ['rej', o.rej ? '✕ Zdejmij „do odrzucenia”' : '✕? Oznacz do odrzucenia', 'X'],
+    ...(v ? [['ver', `🏠 ${verIn(it, v.id) ? 'Bez tego w' : 'Dodaj do'} „${v.name}”`, 'W']] : []),
+    '-',
+    ['cmp', '⧉ Porównaj z kopią', 'K'],
+    ['del', '🗑 Usuń…', 'Del'],
+  ];
+  for (const r of rows) {
+    if (r === '-') { m.append(Object.assign(document.createElement('hr'))); continue; }
+    const bt = document.createElement('button'); bt.type = 'button'; bt.dataset.a = r[0]; bt.setAttribute('role', 'menuitem');
+    bt.innerHTML = '<span></span><kbd></kbd>'; bt.firstChild.textContent = r[1]; bt.lastChild.textContent = r[2] || '';
+    m.append(bt);
+  }
+  m.onclick = e => {
+    const bt = e.target.closest('button'); if (!bt) return; closeCtx();
+    const a = bt.dataset.a;
+    if (a === 'play') startFrom(it);
+    else if (a === 'review') Review.open(it.key);
+    else if (a === 'hide') gridAct('h', it);
+    else if (a === 'fav') { toggleFav(it); Drawer.render(); }
+    else if (a === 'rej') gridAct('x', it);
+    else if (a === 'ver') gridAct('w', it);
+    else if (a === 'cmp') openDupPanel(it, 'cmp');
+    else if (a === 'del') openDupPanel(it, 'del');
+  };
+  document.body.append(m); CTX.at = Date.now();
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + 'px';
+  m.querySelector('button').focus();
+}
+$('#timeline').addEventListener('contextmenu', e => {
+  const t = e.target.closest('.tile'); if (!t) return;
+  const it = byKey.get(t.dataset.key); if (!it) return;
+  e.preventDefault();
+  if (Drawer.key !== it.key) Drawer.open(it.key);
+  openCtx(it, e.clientX, e.clientY);
+});
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#ctxMenu')) closeCtx(); }, true);
+document.addEventListener('keydown', e => {
+  const m = $('#ctxMenu'); if (!m) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeCtx(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); e.stopImmediatePropagation();
+    const L = [...m.querySelectorAll('button')], i = L.indexOf(document.activeElement);
+    L[(i + (e.key === 'ArrowDown' ? 1 : -1) + L.length) % L.length].focus();
+  }
+}, true);
+for (const ev of ['scroll', 'wheel', 'resize', 'blur']) addEventListener(ev, closeCtx, true);
 { const rb = $('#resumeBtn'); if (rb) rb.addEventListener('click', () => prepMusic(true), true); }
 
 /* ---------- 2. muzyka zapasowa, gdy YouTube nie działa ---------- */
@@ -243,6 +316,34 @@ setTimeout(async () => {
   if (seen.includes(sig)) return; LSG.set('netWarned', [...seen, sig].slice(-20));
   toast('Zapora Windows może blokować pilota w telefonie w tej sieci. Otwórz „Pilot w telefonie” i kliknij „Napraw”.', 10000);
 }, 9000);
+/* Esc: jedno naciśnięcie kończy pokaz (pełny ekran „zjadał” pierwsze Esc) */
+const FSX = { app: 0, lockT: 0 };
+const exitFS48 = document.exitFullscreen.bind(document);
+document.exitFullscreen = function (...a) { FSX.app = Date.now(); return exitFS48(...a); };
+function escLock() { try { if (Show.on && !Lock.on && document.fullscreenElement && navigator.keyboard) navigator.keyboard.lock(['Escape']).catch(() => { }); } catch { } }
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) { escLock(); return; }
+  // pełny ekran zamknięty klawiszem przeglądarki (Esc), a nie przez program — kończymy pokaz od razu
+  if (Show.on && !TV.on && !Lock.on && Date.now() - FSX.app > 1500) { try { if (typeof MV !== 'undefined' && MV.on) mvStop(); } catch { } exitShow(); }
+});
+heartbeat(() => { if (Show.on && !Lock.on && document.fullscreenElement && Date.now() - FSX.lockT > 4000) { FSX.lockT = Date.now(); escLock(); } });
+
+/* „Teraz gra” po wznowieniu / rozpoczęciu pokazu — od razu widać, jaki utwór gra */
+const NPR = { until: 0 };
+const startShow48 = startShow;
+startShow = async function (...a) { const r = await startShow48.apply(this, a); NowPlay.last = ''; NPR.until = Date.now() + 25000; return r; };
+heartbeat(() => {
+  if (!NPR.until) return;
+  if (Date.now() > NPR.until || !Show.on) { NPR.until = 0; return; }
+  if (MRES.at != null) return;   // poczekaj, aż muzyka przewinie się na zapamiętane miejsce
+  let playing = false;
+  try {
+    if (S.musicSource === 'youtube' && YTP.ready && YTP.player && YTP.player.getPlayerState() === 1) { const d = YTP.player.getVideoData() || {}; if (d.title) Music.title = d.title; playing = true; }
+    else if ((S.musicSource === 'files' || S.musicSource === 'radio') && Music.audio && !Music.audio.paused) playing = true;
+  } catch { }
+  if (playing && Music.title) { NPR.until = 0; songChanged(); }
+});
+
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();

@@ -294,6 +294,13 @@ body.dragging main{outline:2px dashed var(--gold);outline-offset:-12px}
 .strow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .strow .stn{display:grid;min-width:0}.strow .stn b{font-weight:500;overflow-wrap:anywhere}.strow .stn small{color:var(--muted);font-size:12px}
 .strow input{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);min-width:0}
+/* menu pod prawym przyciskiem */
+.ctxmenu{position:fixed;z-index:400;min-width:260px;padding:6px;border-radius:12px;background:var(--panel);border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,.5);display:grid}
+.ctxmenu button{display:flex;justify-content:space-between;gap:18px;align-items:center;text-align:left;font:inherit;font-size:14px;color:var(--text);background:none;border:0;border-radius:8px;padding:8px 10px;cursor:pointer}
+.ctxmenu button:hover,.ctxmenu button:focus-visible{background:var(--panel2);outline:none}
+.ctxmenu button[data-a=play]{color:var(--gold2);font-weight:600}
+.ctxmenu kbd{font:12px var(--sans);color:var(--muted)}
+.ctxmenu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
 /* pilot: zapora, podpowiedzi; muzyka zapasowa */
 .netbox{margin:10px 0 4px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-size:14px}
 .netbox.ok{border-color:rgba(120,190,140,.6);color:#CFE3D4}
