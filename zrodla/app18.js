@@ -235,13 +235,15 @@ async function packProject(destArg, opts) {
   // muzyka z folderu na laptopie jedzie razem z projektem (Pliki/Muzyka)
   let music = false;
   if (NF.musicFolder && window.__scanFolder) { try { for (const f of await window.__scanFolder(NF.musicFolder, 'audio')) { files.push({ path: f.fullPath, rel: `Muzyka/${f._path || f.name}` }); music = true; } } catch { } }
+  let fbm = false;   // muzyka zapasowa (gdy YouTube nie działa)
+  if (S.fbMusic && S.fbMusic !== NF.musicFolder && window.__scanFolder) { try { for (const f of await window.__scanFolder(S.fbMusic, 'audio')) { files.push({ path: f.fullPath, rel: `Muzyka zapasowa/${f._path || f.name}` }); fbm = true; } } catch { } }
   // nazwy obiektów (sala, kościół…) już pobrane — na iPadzie / innym laptopie bez internetu
   const poi = {}; if (typeof POI !== 'undefined') for (const it of showList) if (it.gps) { const k = poiCell(it.gps); if (POI.cache[k]) poi[k] = POI.cache[k]; }
   // karty miejsc: kraj, pogoda, ciekawostki — już pobrane
   const placeInfo = {}; if (typeof PCARDS !== 'undefined') for (const p of PCARDS) { const k = pcKey(p.town, p.g); if (PLC.cache[k]) placeInfo[k] = PLC.cache[k]; }
   const voices = Object.entries(O).filter(([, o]) => o.voice).map(([k]) => k);
   const tpl = (projList().find(x => x.id === PROJ) || {}).type || 'inne';
-  const project = { app: 'pokaz-weselny', v: 1, pokazy: 3, folders: folderNames, times, name: projName(), type: tpl, settings: S, overrides: O2, offsets: OFFS, voices: voices.map((k, i) => ({ key: k, file: `komentarz_${i}.webm` })), guestFrom: GU.from, music, poi, placeInfo };
+  const project = { app: 'pokaz-weselny', v: 1, pokazy: 3, folders: folderNames, times, fbMusic: fbm, name: projName(), type: tpl, settings: S, overrides: O2, offsets: OFFS, voices: voices.map((k, i) => ({ key: k, file: `komentarz_${i}.webm` })), guestFrom: GU.from, music, poi, placeInfo };
   const r = await (await fetch(`/native/pack?t=${NATIVE.token}`, { method: 'POST', body: JSON.stringify({ dest, name: projName(), files, project }) })).json();
   if (!r.ok) { toast(r.err || 'Nie udało się.'); return; }
   for (const [i, k] of voices.entries()) { const b = await idb.get('disp', voiceKey(k)).catch(() => null); if (b) await fetch(`/native/packasset?t=${NATIVE.token}&dir=${b64u(r.root + '/Komentarze')}&name=komentarz_${i}.webm`, { method: 'POST', body: b }); }
@@ -265,7 +267,7 @@ async function unpackProject() {
   const l = projList(); l.push({ id, name: pj.name || 'Projekt z pendrive’a', type: pj.type || 'inne', created: Date.now() }); LSG.set('projects', l);
   const pre = `pw.p_${id}.`;
   try {
-    localStorage.setItem(pre + 'settings', JSON.stringify(pj.settings || {}));
+    { const st = { ...(pj.settings || {}) }; if (pj.fbMusic) st.fbMusic = dir + sep + 'Pliki' + sep + 'Muzyka zapasowa'; else if (st.fbMusic) delete st.fbMusic; localStorage.setItem(pre + 'settings', JSON.stringify(st)); }
     localStorage.setItem(pre + 'overrides', JSON.stringify(pj.overrides || {}));
     localStorage.setItem(pre + 'offsets', JSON.stringify(pj.offsets || {}));
     const clean = n => String(n).replace(/[\\:*?"<>|]/g, '');

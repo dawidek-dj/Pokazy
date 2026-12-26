@@ -332,20 +332,3 @@ computeTimeline = function (...a) {
   for (const it of items) if (it.how === 'baked') { const b = BAKED[it.key]; it.how = b[1]; it.review = !!b[2]; fix = true; }
   return r;
 };
-// start
-Hist.last = JSON.stringify(O);
-bindSettings();
-bindExtraSettings();
-renderSidebar();
-renderTimeline();
-renderHeader();
-renderReopen();
-updUndoUI();
-updMVUI();
-updGReqUI();
-updProjUI();
-updGPUI();
-for (const P of Picker.inst) Picker.render(P);
-if (location.protocol === 'file:') $('#fileWarn').hidden = false;
-Remote.init();
-if (!NATIVE) offerRecovery();

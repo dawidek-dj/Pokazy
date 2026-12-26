@@ -167,6 +167,9 @@ function createServer({ webDir, port = 8765, native = null, log = () => { }, til
         try { await copier.start(job); return json(res, { ok: true }); } catch (e) { return json(res, { ok: false, err: e.message }, 409); }
       }
       if (p === '/native/ordercopystatus') return json(res, { ok: true, ...copier.status() });
+      if (p === '/native/netcheck') return json(res, native && native.netcheck ? await native.netcheck() : { ok: true, na: true });
+      if (p === '/native/netfix' && req.method === 'POST') return json(res, native && native.netfix ? await native.netfix() : { ok: true, na: true });
+      if (p === '/native/ips') return json(res, { ok: true, ips: lanIps() });
       // usunięcie pliku do Kosza (tylko pliki z folderów pokazu)
       if (p === '/native/trash' && req.method === 'POST') {
         const j = JSON.parse((await readBody(req)).toString('utf8') || '{}'), tp = String(j.path || '');

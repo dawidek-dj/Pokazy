@@ -167,6 +167,7 @@ label.brk{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(
 label.brk input{width:22px;height:22px;flex:none}
 #bLock.on{border-color:var(--rose);color:#F3C6CA}
 svg{width:26px;height:26px}
+.msg .tips{text-align:left;margin:10px 0 0;padding-left:20px;display:grid;gap:6px;font-size:15px}
 </style>
 <link rel="stylesheet" href="lib/motywy.css">
 </head>
@@ -200,7 +201,12 @@ svg{width:26px;height:26px}
 <div class="gpop" id="gPop" hidden><div class="gpi"><b id="gPopT"></b><small id="gPopS"></small><div class="row"><button class="play" id="gPopGo" type="button">👀 Przejrzyj</button><button id="gPopNo" type="button">Później</button></div></div></div>
 <div class="alerts" id="alerts"></div>
 <div class="msg" id="noKey" hidden><b>Brak kodu pilota.</b><br>Na laptopie otwórz „Pilot w telefonie” i zeskanuj kod QR aparatem telefonu.</div>
-<div class="msg" id="offline" hidden><b>Brak połączenia z laptopem.</b><br>Sprawdź, czy okno pokazu na laptopie jest otwarte, a telefon i laptop są w tej samej sieci Wi-Fi (albo laptop jest podłączony do hotspotu tego telefonu).</div>
+<div class="msg" id="offline" hidden><b>Brak połączenia z laptopem.</b><ul class="tips">
+  <li>Okno pokazu na laptopie musi być otwarte.</li>
+  <li>Telefon i laptop w <b>tej samej sieci Wi-Fi</b> — albo laptop połączony z hotspotem tego telefonu.</li>
+  <li><b>Wyłącz dane komórkowe</b> w telefonie — przy słabym internecie telefon przełącza się na nie i gubi laptopa.</li>
+  <li>Po zmianie sieci <b>zeskanuj kod jeszcze raz</b> (laptop: „Pilot w telefonie”). Jeśli tam jest ostrzeżenie o zaporze Windows — kliknij „Napraw”.</li>
+</ul><button id="offRetry" type="button" style="margin-top:10px;min-height:46px">↻ Spróbuj ponownie</button></div>
 <div class="msg" id="idle" hidden>
   <button id="bReview2" style="min-height:48px;font-size:16px;margin:10px 0">🖼 Przegląd zdjęć przesuwaniem</button><b>Pokaz nie jest uruchomiony.</b><br>Włącz go na laptopie — pilot zadziała od razu.</div>
 
@@ -903,7 +909,7 @@ function updConn() {
   if (!everOk) { if (Date.now() - t0 > 6000 && key) { show('offline'); $('#st').textContent = 'brak połączenia'; } return; }
   let msg = '', bad = false;
   if (age <= 20000) connBuzzed = false;
-  if (age > 20000) { msg = 'Brak połączenia z laptopem — sprawdź, czy telefon jest w tej samej sieci Wi-Fi.'; bad = true; if (!connBuzzed) { connBuzzed = true; buzz('warn'); } }
+  if (age > 20000) { msg = 'Brak połączenia z laptopem. Wyłącz dane komórkowe w telefonie i sprawdź Wi-Fi — jeśli laptop zmienił sieć, zeskanuj kod ponownie.'; bad = true; if (!connBuzzed) { connBuzzed = true; buzz('warn'); } }
   else if (age > 8000) msg = 'Słabe Wi-Fi — łączę się ponownie…';
   else if (last && last.offline) { msg = 'Laptop nie odpowiada — czy okno pokazu jest otwarte?'; bad = true; }
   c.hidden = !msg; c.textContent = msg; c.classList.toggle('bad', bad);
@@ -914,6 +920,7 @@ if (key) fetchT(`/api/r/cmd?k=${encodeURIComponent(key)}&c=hello&id=h${Date.now(
 let lastPoll = 0;
 const pollTick = () => { const eco = last && last.state && last.state.eco; if (eco && Date.now() - lastPoll < 2400) return; lastPoll = Date.now(); poll(); };
 poll(); setInterval(pollTick, 800); setInterval(updConn, 1000);
+{ const rb = document.getElementById('offRetry'); if (rb) rb.onclick = () => location.reload(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 </script>
 </body>

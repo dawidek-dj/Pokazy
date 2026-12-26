@@ -272,6 +272,50 @@ function createNative({ cacheDir, ffmpegPath, log = () => { } }) {
   }
   function shutdown() { for (const w of pool) w.terminate(); }
   const trash = async p => { const { shell } = require('electron'); await shell.trashItem(p); };
-  return { trash, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
+  // Zapora Windows: czy telefon może się połączyć w obecnej sieci (sieć „publiczna” zwykle blokuje)
+  const psq = x => String(x).replace(/'/g, "''");
+  const ps = (script, ms = 25000) => new Promise(res => {
+    require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, timeout: ms, maxBuffer: 4e6 }, (err, out, errOut) => res({ err, out: String(out || ''), errOut: String(errOut || '') }));
+  });
+  const netcheck = async () => {
+    if (process.platform !== 'win32') return { ok: true, na: true };
+    const exe = psq(process.execPath);
+    const r = await ps(`$ErrorActionPreference='SilentlyContinue'
+$exe='${exe}'
+$p=@(Get-NetConnectionProfile | ForEach-Object { @{ a=[string]$_.InterfaceAlias; c=[string]$_.NetworkCategory; n=[string]$_.Name } })
+$app=@(Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Enabled -eq 'True' } | ForEach-Object { @{ act=[string]$_.Action; prof=[string]$_.Profile } })
+$port=@(Get-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)' | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { [string]$_.Profile })
+$fw=@(Get-NetFirewallProfile | ForEach-Object { @{ n=[string]$_.Name; on=[string]$_.Enabled } })
+@{ profiles=$p; app=$app; port=$port; fw=$fw } | ConvertTo-Json -Depth 4 -Compress`);
+    let d; try { d = JSON.parse(r.out.trim() || '{}'); } catch { return { ok: false, err: 'Nie udało się sprawdzić zapory.' }; }
+    const arr = x => Array.isArray(x) ? x : x ? [x] : [];
+    const profiles = arr(d.profiles), app = arr(d.app), port = arr(d.port), fw = arr(d.fw);
+    const allowed = new Set(); let blocked = false;
+    const add = s => { for (const x of String(s).split(/,\s*/)) allowed.add(x.trim()); };
+    for (const r of app) { if (r.act === 'Block') blocked = true; else if (r.act === 'Allow') add(r.prof); }
+    for (const x of port) add(x);
+    const fwOn = n => { const f = fw.find(x => x.n === n); return !f || f.on === 'True'; };
+    const nets = profiles.map(x => { const cat = x.c === 'DomainAuthenticated' ? 'Domain' : x.c; return { name: x.n, alias: x.a, cat, ok: !fwOn(cat) || allowed.has('Any') || allowed.has(cat) }; });
+    return { ok: true, blocked, nets, problem: blocked || nets.some(n => !n.ok) };
+  };
+  const netfix = async () => {
+    if (process.platform !== 'win32') return { ok: true, na: true };
+    const os = require('os'), fs = require('fs'), path = require('path');
+    const f = path.join(os.tmpdir(), 'pokazy-zapora.ps1'), exe = psq(process.execPath);
+    fs.writeFileSync(f, `$ErrorActionPreference='SilentlyContinue'
+$exe='${exe}'
+Get-NetFirewallApplicationFilter -Program $exe | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' } | Remove-NetFirewallRule
+Remove-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)'
+Remove-NetFirewallRule -DisplayName 'Pokazy - aplikacja'
+New-NetFirewallRule -DisplayName 'Pokazy - pilot (telefon)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765-8768 -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName 'Pokazy - aplikacja' -Direction Inbound -Action Allow -Program $exe -Profile Any | Out-Null
+`, 'utf8');
+    const r = await ps(`try { Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"${psq(f)}"'; 'OK' } catch { 'CANCEL' }`, 120000);
+    try { fs.unlinkSync(f); } catch { }
+    if (/CANCEL/.test(r.out)) return { ok: false, cancelled: true };
+    const c = await netcheck();
+    return { ok: !c.problem, check: c };
+  };
+  return { trash, netcheck, netfix, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
 }
 module.exports = { createNative };
