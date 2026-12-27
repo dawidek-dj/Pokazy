@@ -620,6 +620,79 @@ function recStatus(msg) {
   d.querySelector('#recNow').onclick = () => { LSG.set('auddToken', k.value.trim()); REC.dead = ''; recognizeNow(null, true); };
   recStatus();
 })();
+
+/* =========================================================
+   Klawisz A: playlista na ekranie — co teraz gra (także utwór w składance) i co dalej.
+   Kliknięcie utworu włącza go. A ponownie / Esc / 15 s bez ruchu myszy — ukryj.
+   ========================================================= */
+const PLO = { el: null, t: 0, sig: '' };
+function plOverlayData() {
+  const out = { title: '', items: [], cur: -1, src: '', mix: null };
+  try {
+    if (S.musicSource === 'files' && Music.files.length) {
+      out.src = 'files';
+      out.items = Music.order.map(k => { const f = Music.files[k]; return f ? (f.plTitle || cleanTitle(f.name.replace(/\.[^.]+$/, ''))) : '—'; });
+      out.cur = Music.started ? Music.idx : -1;
+    } else if (S.musicSource === 'youtube' && YTP.ready && YTP.player) {
+      out.src = 'youtube';
+      const ids = (YTP.player.getPlaylist && YTP.player.getPlaylist()) || [];
+      const d = YTP.player.getVideoData ? YTP.player.getVideoData() || {} : {};
+      out.items = ids.map(id => (YTS.titles && YTS.titles[id]) || ((S.ytMeta || {})[id] || {}).title || (id === d.video_id ? cleanTitle(d.title || '') : '') || 'utwór z playlisty');
+      out.cur = YTP.inQueue ? -1 : (YTP.player.getPlaylistIndex ? YTP.player.getPlaylistIndex() : -1);
+      if (!ids.length && d.title) { out.items = [cleanTitle(d.title)]; out.cur = 0; }
+    } else if (S.musicSource === 'radio') out.src = 'radio';
+  } catch { }
+  out.title = Music.title ? cleanTitle(Music.title) : '';
+  const st = mixState(); if (st) { const i = mixIdx(st.ch, st.t, st.key); if (i >= 0) out.mix = { ch: st.ch, i, seek: st.seek, key: st.key }; }
+  return out;
+}
+function togglePlOverlay(force) {
+  if (PLO.el && force !== true) { closePlOverlay(); return; }
+  if (!PLO.el) {
+    const el = document.createElement('div'); el.id = 'plOv'; el.className = 'plov';
+    el.innerHTML = `<div class="plov-h"><div><div class="plov-k">🎵 Teraz gra</div><div class="plov-now"></div><div class="plov-mix"></div></div><button type="button" class="plov-x" title="Ukryj (A)">✕</button></div><ol class="plov-l"></ol><div class="plov-f">M następny · N poprzedni · D muzyka wł./wył. · A ukryj · kliknij utwór, żeby go włączyć</div>`;
+    el.querySelector('.plov-x').onclick = closePlOverlay;
+    el.addEventListener('mousemove', () => plTouch());
+    el.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
+    document.body.append(el); PLO.el = el; PLO.sig = '';
+  }
+  plDraw(true); plTouch();
+}
+function closePlOverlay() { if (!PLO.el) return; PLO.el.remove(); PLO.el = null; clearTimeout(PLO.t); }
+function plTouch() { clearTimeout(PLO.t); PLO.t = setTimeout(closePlOverlay, 15000); }
+function plDraw(scroll) {
+  const el = PLO.el; if (!el) return;
+  const d = plOverlayData();
+  const sig = JSON.stringify([d.title, d.cur, d.items.length, d.mix && d.mix.i, d.mix && d.mix.key, Music.on]);
+  if (sig === PLO.sig && !scroll) return; PLO.sig = sig;
+  el.querySelector('.plov-now').textContent = !Music.on ? '🔇 muzyka wyłączona (D — włącz)' : d.title || (d.src === 'radio' ? 'radio' : '—');
+  el.querySelector('.plov-mix').textContent = d.mix ? `📀 składanka: utwór ${d.mix.i + 1} z ${d.mix.ch.length}${d.mix.ch.learned ? ' (rozpoznane)' : ''}` : '';
+  const L = el.querySelector('.plov-l'); L.innerHTML = '';
+  if (!d.items.length) { L.innerHTML = `<li class="none">${d.src === 'radio' ? 'Gra radio — bez listy utworów.' : 'Brak listy utworów (Muzyka → Pliki albo YouTube).'}</li>`; return; }
+  d.items.forEach((t, k) => {
+    const li = document.createElement('li'); li.className = k === d.cur ? 'cur' : k < d.cur ? 'past' : '';
+    li.innerHTML = '<span class="n"></span><span class="t"></span>'; li.querySelector('.n').textContent = k + 1; li.querySelector('.t').textContent = t;
+    li.onclick = () => { plPlay(d.src, k); plTouch(); };
+    L.append(li);
+    if (k === d.cur && d.mix) {   // utwory składanki pod bieżącym
+      const sub = document.createElement('ol'); sub.className = 'plov-sub';
+      d.mix.ch.forEach((c, j) => { const s2 = document.createElement('li'); s2.className = j === d.mix.i ? 'cur' : j < d.mix.i ? 'past' : ''; s2.innerHTML = '<b></b> <span></span>'; s2.querySelector('b').textContent = mixTs(c.t); s2.querySelector('span').textContent = c.title; s2.onclick = e => { e.stopPropagation(); d.mix.seek(c.t + 0.05); MIX.jump = { key: d.mix.key, i: j, until: c.t + mixDelay() + 2 }; MIX.key = ''; plTouch(); setTimeout(() => plDraw(), 400); }; sub.append(s2); });
+      L.append(sub);
+    }
+  });
+  if (scroll || true) { const c = L.querySelector('.plov-sub li.cur') || L.querySelector('li.cur'); if (c) c.scrollIntoView({ block: 'center' }); }
+}
+function plPlay(src, k) {
+  try {
+    if (src === 'files') { if (!Music.on) Music.toggle(); Music.idx = k; Music.playFile(); }
+    else if (src === 'youtube' && YTP.player && YTP.player.playVideoAt) { if (!Music.on) Music.toggle(); YTP.player.playVideoAt(k); }
+  } catch { }
+  setTimeout(() => plDraw(true), 600);
+}
+heartbeat(() => { if (PLO.el) plDraw(false); });
+// Esc najpierw chowa playlistę (nie kończy pokazu)
+document.addEventListener('keydown', e => { if (PLO.el && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closePlOverlay(); } }, true);
+const exitShow52 = exitShow; exitShow = function (...a) { closePlOverlay(); return exitShow52.apply(this, a); };
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();

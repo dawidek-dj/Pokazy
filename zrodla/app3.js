@@ -977,8 +977,8 @@ function onKey(e) {
     u: favCurrent, i: toggleInfo, o: openCurrent, b: () => lockShow(), l: () => toggleLegend(), y: () => openMVPicker(),
     q: () => toggleBreak('Przerwa'), w: () => toggleBreak('Przerwa na papierosa'), p: () => { const sh = $('#show'); if (sh.classList.contains('ui')) hideUI(); else pokeUI(); },
     ' ': () => MV.on ? mvToggle() : setPlaying(!Show.playing), enter: () => MV.on ? mvToggle() : setPlaying(!Show.playing), mediaplaypause: () => MV.on ? mvToggle() : setPlaying(!Show.playing),
-    escape: () => MV.on ? mvStop() : Zoom.m ? resetZoom() : TV.on ? null : exitShow(), t: () => switchMode(TV.on ? 'single' : 'tv'), m: () => Music.toggle(), n: () => e.shiftKey ? Music.prev() : Music.next(), z: () => showRemain(),
-    a: () => Music.prev(), d: () => Music.next(), s: () => videoSpeed(), g: () => toggleGuestQR(), r: rotateCurrent, h: hideCurrent, f: toggleFull,
+    escape: () => MV.on ? mvStop() : Zoom.m ? resetZoom() : TV.on ? null : exitShow(), t: () => switchMode(TV.on ? 'single' : 'tv'), m: () => Music.next(), n: () => Music.prev(), z: () => showRemain(),
+    a: () => togglePlOverlay(), d: () => Music.toggle(), s: () => videoSpeed(), g: () => toggleGuestQR(), r: rotateCurrent, h: hideCurrent, f: toggleFull,
     home: () => goto(0), end: () => goto(slides.length - 1),
   };
   if (map[k] && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); map[k](); }
