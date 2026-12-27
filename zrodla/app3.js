@@ -118,9 +118,9 @@ function bindSettings() {
   $('#sOnVideo').value = S.musicOnVideo; $('#sOnVideo').onchange = e => { S.musicOnVideo = e.target.value; saveS(); };
   $('#sVol').value = S.musicVolume; $('#sVol').oninput = e => { S.musicVolume = +e.target.value; saveS(); Music.apply(); };
   $('#sYT').value = S.ytUrl;
-  $('#sYT').onchange = e => { S.ytUrl = e.target.value.trim(); saveS(); YTP.stageUrl = null; YTP.cur = null; ytDiag(S.ytUrl ? ytLinkProblem(S.ytUrl) : ''); };
-  $('#sYT').oninput = e => ytDiag(e.target.value.trim() ? ytLinkProblem(e.target.value.trim()) : '');
-  if (S.ytUrl) ytDiag(ytLinkProblem(S.ytUrl));
+  $('#sYT').onchange = e => { S.ytUrl = e.target.value.trim(); saveS(); YTP.stageUrl = null; YTP.cur = null; ytDiag(S.ytUrl ? ytLinkProblem(S.ytUrl) || ytLinkWarn(S.ytUrl) : ''); };
+  $('#sYT').oninput = e => ytDiag(e.target.value.trim() ? ytLinkProblem(e.target.value.trim()) || ytLinkWarn(e.target.value.trim()) : '');
+  if (S.ytUrl) ytDiag(ytLinkProblem(S.ytUrl) || ytLinkWarn(S.ytUrl));
   $('#sYTHost').value = S.ytHost || 'auto';
   $('#sYTHost').onchange = e => { S.ytHost = e.target.value; saveS(); YTP.stageUrl = null; YTP.cur = null; };
   for (const r of $$('input[name=msrc]')) { r.checked = r.value === S.musicSource; r.onchange = () => { S.musicSource = r.value; saveS(); syncMusicUI(); Music.switchSource(); }; }
@@ -140,7 +140,8 @@ function syncMusicUI() {
 function parseYT(u) {
   try {
     const url = new URL((u || '').trim());
-    const list = url.searchParams.get('list');
+    let list = url.searchParams.get('list');
+    if (!list) { const b = url.pathname.match(/\/browse\/VL([\w-]{10,})/); if (b) list = b[1]; }   // YouTube Music: /browse/VLPL…
     let v = url.searchParams.get('v');
     if (!v && /youtu\.be$/.test(url.hostname)) v = url.pathname.slice(1);
     if (!v) { const m = url.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{6,})/); if (m) v = m[1]; }
@@ -170,6 +171,7 @@ function ytLinkProblem(u) {
   }
   return '';
 }
+function ytLinkWarn() { return ''; }   // (krótkie identyfikatory playlist też bywają prawidłowe)
 const YT_WHY = {
   2: 'YouTube nie rozpoznaje tego linku — sprawdź, czy skopiowałeś cały adres playlisty.',
   5: 'Tego utworu nie da się odtworzyć w przeglądarce.',
