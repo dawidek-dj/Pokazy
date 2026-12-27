@@ -293,13 +293,14 @@ async function openMixEditor(prefPath) {
   const sel = b.querySelector('#mxT'), tx = b.querySelector('#mxTx'), pv = b.querySelector('#mxPv'), stEl = b.querySelector('#mxSt'), au = b.querySelector('#mxA');
   tx.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); b.querySelector('#mxNow').click(); } });
   for (const [i, f] of files.entries()) { const o = document.createElement('option'); o.value = 'f' + i; o.textContent = f._path || f.name; sel.append(o); }
-  if (ytv) { const o = document.createElement('option'); o.value = 'y'; o.textContent = '▶ YouTube: ' + ytv.title; sel.append(o); }
+  if (ytv) { const o = document.createElement('option'); o.value = 'y:' + ytv.id; o.textContent = '▶ YouTube (teraz gra): ' + ytv.title; sel.append(o); }
+  for (const [id, m] of Object.entries(S.ytMeta || {})) { if (ytv && id === ytv.id || !(S.ytTracks || {})[id]) continue; const o = document.createElement('option'); o.value = 'y:' + id; o.textContent = `▶ YouTube: ${m.title || id}${m.src === 'auto' ? ' (z opisu)' : ''}`; sel.append(o); }
   const cur = Music.files[Music.order[Music.idx]];
   const pick = prefPath ? files.findIndex(f => f.fullPath === prefPath) : S.musicSource === 'youtube' && ytv ? -2 : files.indexOf(cur);
-  sel.value = pick === -2 ? 'y' : 'f' + Math.max(0, pick);
+  sel.value = pick === -2 ? 'y:' + ytv.id : files.length ? 'f' + Math.max(0, pick) : (sel.options[0] || {}).value;
   // bez wskazania: wybierz najdłuższy plik z listą albo bieżący
   let T = null;
-  const timeNow = () => T && T.y ? (() => { try { return YTP.player.getCurrentTime() || 0; } catch { return 0; } })() : au.currentTime || 0;
+  const timeNow = () => T && T.y ? (() => { try { return (YTP.player.getVideoData() || {}).video_id === T.y ? YTP.player.getCurrentTime() || 0 : 0; } catch { return 0; } })() : au.currentTime || 0;
   const draw = () => {
     const ch = mixParse(tx.value); pv.innerHTML = '';
     for (const c of ch) { const li = document.createElement('li'); li.innerHTML = '<b></b> <span></span>'; li.querySelector('b').textContent = mixTs(c.t); li.querySelector('span').textContent = c.title; li.onclick = () => { if (T && T.y) { try { YTP.player.seekTo(c.t, true); } catch { } } else { au.currentTime = c.t; au.play().catch(() => { }); } }; pv.append(li); }
@@ -308,10 +309,11 @@ async function openMixEditor(prefPath) {
   tx.oninput = draw;
   const load = async () => {
     au.pause();
-    if (sel.value === 'y') {
-      T = { y: ytv.id }; au.hidden = true; au.removeAttribute('src');
-      tx.value = (S.ytTracks || {})[ytv.id] || '';
-      stEl.textContent = tx.value ? 'Lista zapisana w programie dla tego filmu.' : 'Dla filmów z YouTube wklej listę z opisu (rozwiń opis pod filmem i skopiuj linie z czasami). Czas „⏱” bierze z odtwarzanego filmu.';
+    if (sel.value.startsWith('y:')) {
+      const id = sel.value.slice(2), mt = (S.ytMeta || {})[id] || {};
+      T = { y: id }; au.hidden = true; au.removeAttribute('src');
+      tx.value = (S.ytTracks || {})[id] || '';
+      stEl.textContent = tx.value ? (mt.src === 'auto' ? '✓ Spis pobrany automatycznie z opisu filmu. Możesz go poprawić.' : 'Lista zapisana w programie dla tego filmu.') : 'Dla filmów z YouTube wklej listę z opisu (rozwiń opis pod filmem i skopiuj linie z czasami). Czas „⏱” bierze z odtwarzanego filmu.';
     } else {
       const f = files[+sel.value.slice(1)]; T = { f }; au.hidden = false; au.src = fileURL(f);
       stEl.textContent = 'Sprawdzam…';
@@ -332,7 +334,7 @@ async function openMixEditor(prefPath) {
   b.querySelector('#mxSave').onclick = async () => {
     const ch = mixParse(tx.value), text = ch.length ? mixText(ch) + '\n' : '';
     if (tx.value.trim() && !ch.length) { toast('Lista potrzebuje przynajmniej 2 linii z czasem.'); return; }
-    if (T.y) { const all = { ...(S.ytTracks || {}) }; if (text) all[T.y] = text; else delete all[T.y]; S.ytTracks = all; saveS(); }
+    if (T.y) { const all = { ...(S.ytTracks || {}) }; if (text) all[T.y] = text; else delete all[T.y]; S.ytTracks = all; S.ytMeta = { ...(S.ytMeta || {}), [T.y]: { ...((S.ytMeta || {})[T.y] || {}), src: text ? 'manual' : 'off', title: (S.ytMeta || {})[T.y]?.title || ytv?.title || T.y } }; saveS(); }
     else {
       let r; try { r = await (await fetch(`/native/savetracks?t=${NATIVE.token}`, { method: 'POST', body: JSON.stringify({ path: T.f.fullPath, text }) })).json(); } catch (e) { r = { ok: false, err: e.message }; }
       if (!r.ok) { toast('Nie udało się zapisać: ' + (r.err || 'błąd')); return; }
@@ -356,6 +358,124 @@ async function packMixLists(root, files) {
     await fetch(`/native/packasset?t=${NATIVE.token}&dir=${b64u(root + '/' + rel.join('/'))}&name=${encodeURIComponent(nm)}`, { method: 'POST', body: '\ufeff' + mixText(c.chapters) + '\n' }).catch(() => { });
   }
 }
+
+/* =========================================================
+   Spisy utworów składanek z YouTube — automatycznie z opisów filmów (oficjalne API YouTube, klucz użytkownika).
+   Pobierany jest tylko tekst opisu. Film uznany za składankę, gdy opis ma listę z czasami (min. 3 pozycje,
+   od początku filmu, film ≥ 8 min, średnio ≥ 1 min na utwór). Zwykłe utwory z playlisty zostają bez zmian.
+   Spisy wpisane / poprawione ręcznie mają pierwszeństwo; „Usuń listę” wyłącza automat dla tego filmu.
+   ========================================================= */
+const YTA = { busy: false, tried: new Set(), last: 0 };
+const ytKey = () => String(LSG.get('ytApiKey', '') || '').trim();
+const isoDur = s => { const m = String(s || '').match(/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0; };
+function ytMixFrom(desc, dur) {
+  let ch = mixParse(desc); if (dur) ch = ch.filter(c => c.t < dur);
+  if (ch.length < 3 || ch[0].t > 15 || (dur && dur < 480)) return null;
+  const span = (dur || ch[ch.length - 1].t) - ch[0].t; if (span / ch.length < 60) return null;
+  return ch;
+}
+async function ytApi(ep, params) {
+  const u = new URL('https://www.googleapis.com/youtube/v3/' + ep);
+  for (const [k, v] of Object.entries({ ...params, key: ytKey() })) u.searchParams.set(k, v);
+  const r = await fetch(u.toString()); let j = {}; try { j = await r.json(); } catch { }
+  if (!r.ok || j.error) {
+    const why = ((j.error && j.error.errors && j.error.errors[0]) || {}).reason || (j.error && j.error.status) || r.status;
+    const msg = /keyInvalid|API_KEY_INVALID|badRequest/.test(JSON.stringify(j.error || '')) && /key/i.test(JSON.stringify(j.error || '')) ? 'Klucz API jest nieprawidłowy — skopiuj go jeszcze raz.'
+      : /accessNotConfigured|SERVICE_DISABLED/.test(JSON.stringify(j.error || '')) ? 'W projekcie Google nie włączono „YouTube Data API v3” — włącz je i spróbuj za kilka minut.'
+      : /quotaExceeded|dailyLimit/.test(JSON.stringify(j.error || '')) ? 'Dzienny limit zapytań klucza się wyczerpał — spróbuj jutro.'
+      : /playlistNotFound/.test(JSON.stringify(j.error || '')) ? 'Nie widzę tej playlisty — sprawdź, czy jest publiczna albo „niepubliczna”, a nie prywatna. (Automatyczne „Miksy” YouTube nie mają spisu.)'
+      : `YouTube odpowiedział błędem (${why}).`;
+    const e = new Error(msg); e.api = true; throw e;
+  }
+  return j;
+}
+// sprawdź filmy (do 50 naraz) i zapamiętaj spisy składanek; zwraca { mixes, tracks, songs }
+async function ytCheckVideos(ids) {
+  const out = { mixes: 0, tracks: 0, songs: 0 }, meta = { ...(S.ytMeta || {}) }, tr = { ...(S.ytTracks || {}) };
+  for (let i = 0; i < ids.length; i += 50) {
+    const j = await ytApi('videos', { part: 'snippet,contentDetails', id: ids.slice(i, i + 50).join(','), maxResults: 50 });
+    for (const v of j.items || []) {
+      const old = meta[v.id] || {}, title = (v.snippet && v.snippet.title) || v.id;
+      if (old.src === 'manual' || old.src === 'off') { meta[v.id] = { ...old, title }; if (tr[v.id]) { out.mixes++; out.tracks += mixParse(tr[v.id]).length; } else out.songs++; continue; }
+      const ch = ytMixFrom((v.snippet && v.snippet.description) || '', isoDur(v.contentDetails && v.contentDetails.duration));
+      if (ch) { tr[v.id] = mixText(ch) + '\n'; meta[v.id] = { src: 'auto', title }; out.mixes++; out.tracks += ch.length; }
+      else { if (old.src === 'auto') delete tr[v.id]; meta[v.id] = { src: 'song', title }; out.songs++; }
+    }
+  }
+  S.ytMeta = meta; S.ytTracks = tr; saveS();
+  return out;
+}
+async function ytScanPlaylist(manual) {
+  if (YTA.busy) return null;
+  const { list, v } = parseYT(S.ytUrl || '');
+  if (!ytKey()) { if (manual) toast('Najpierw wklej klucz API YouTube.'); return null; }
+  if (!list && !v) { if (manual) toast('Najpierw wklej link do playlisty lub filmu YouTube (Muzyka → YouTube).'); return null; }
+  YTA.busy = true; ytaStatus('Sprawdzam opisy filmów…');
+  try {
+    let ids = [];
+    if (list && !/^(RD|UL|LL)/.test(list)) {
+      let tok = '';
+      for (let p = 0; p < 10; p++) {
+        const j = await ytApi('playlistItems', { part: 'contentDetails', playlistId: list, maxResults: 50, ...(tok ? { pageToken: tok } : {}) });
+        ids.push(...(j.items || []).map(x => x.contentDetails && x.contentDetails.videoId).filter(Boolean));
+        tok = j.nextPageToken; if (!tok) break;
+      }
+    }
+    if (v && !ids.includes(v)) ids.unshift(v);
+    ids = [...new Set(ids)];
+    const r = await ytCheckVideos(ids);
+    S.ytScan = { url: S.ytUrl, at: Date.now(), ...r, n: ids.length }; saveS();
+    ytaStatus(); MIX.key = '';
+    if (manual || r.mixes) toast(`📀 ${pl(ids.length, 'film', 'filmy', 'filmów')}: ${r.mixes ? `${pl(r.mixes, 'składanka', 'składanki', 'składanek')} (${pl(r.tracks, 'utwór', 'utwory', 'utworów')})` : 'bez składanek'}, ${pl(r.songs, 'zwykły utwór', 'zwykłe utwory', 'zwykłych utworów')}.`, 5000);
+    return r;
+  } catch (e) {
+    ytaStatus('⚠ ' + (e.api ? e.message : 'Brak połączenia z YouTube — spróbuję później.'));
+    if (manual) toast(e.api ? e.message : 'Nie udało się połączyć z YouTube.');
+    return null;
+  } finally { YTA.busy = false; }
+}
+function ytaStatus(msg) {
+  const el = $('#ytaSt'); if (!el) return;
+  if (msg) { el.textContent = msg; return; }
+  const sc = S.ytScan;
+  el.textContent = !ytKey() ? 'Bez klucza spisy trzeba wklejać ręcznie (przycisk „📀 Utwory w składance”).'
+    : !sc || sc.url !== S.ytUrl ? 'Ta playlista nie była jeszcze sprawdzana.'
+    : `Sprawdzono ${new Date(sc.at).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}: ${pl(sc.n, 'film', 'filmy', 'filmów')}, ${pl(sc.mixes, 'składanka', 'składanki', 'składanek')}${sc.mixes ? ` (${pl(sc.tracks, 'utwór', 'utwory', 'utworów')})` : ''}.`;
+}
+const ytScanStale = () => ytKey() && S.ytUrl && (!S.ytScan || S.ytScan.url !== S.ytUrl || Date.now() - S.ytScan.at > 12 * 3600e3);
+// film spoza sprawdzonej playlisty (np. YouTube dołożył coś po drodze) — sprawdź pojedynczo, raz na sesję
+heartbeat(() => {
+  if (!ytKey() || S.musicSource !== 'youtube' || YTA.busy || !YTP.ready || !YTP.player || Date.now() - YTA.last < 3000) return;
+  let id = ''; try { id = (YTP.player.getVideoData() || {}).video_id; } catch { }
+  if (!id || (S.ytMeta || {})[id] || YTA.tried.has(id)) return;
+  YTA.tried.add(id); YTA.last = Date.now(); YTA.busy = true;
+  ytCheckVideos([id]).then(r => { if (r.mixes) { MIX.key = ''; } }).catch(() => { }).finally(() => { YTA.busy = false; });
+});
+const startShow51 = startShow;
+startShow = async function (...a) { if (S.musicSource === 'youtube' && ytScanStale()) ytScanPlaylist(false); return startShow51.apply(this, a); };
+(() => {
+  const yt = $('#mYT'); if (!yt) return;
+  const d = document.createElement('details'); d.className = 'ytkey';
+  d.innerHTML = `<summary>📀 Spisy utworów w składankach — automatycznie</summary>
+    <p class="hint">Gdy na playliście są składanki (jeden film, wiele utworów), program weźmie spis z opisu filmu — „Teraz gra” pokaże wtedy bieżący utwór, a „następny” przeskoczy w obrębie składanki. Zwykłe utwory zostają bez zmian. Pobierany jest tylko tekst opisu, przez oficjalne API YouTube — potrzebny jest darmowy klucz.</p>
+    <label class="field"><span>Klucz API YouTube</span><input type="text" id="ytaKey" placeholder="AIza…" autocomplete="off" spellcheck="false"></label>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn small" type="button" id="ytaGo">🔄 Sprawdź playlistę teraz</button><button class="btn small ghost" type="button" id="ytaEd">📀 Popraw spisy</button></div>
+    <p class="hint" id="ytaSt"></p>
+    <details class="nettips"><summary>Jak zdobyć klucz (ok. 3 minuty, za darmo)</summary><ol>
+      <li>Wejdź na <b>console.cloud.google.com</b> i zaloguj się kontem Google.</li>
+      <li>U góry: wybierz projekt → <b>Nowy projekt</b> → nazwa np. „Pokazy” → Utwórz.</li>
+      <li>Menu → <b>Interfejsy API i usługi → Biblioteka</b> → wyszukaj <b>YouTube Data API v3</b> → <b>Włącz</b>.</li>
+      <li><b>Dane logowania → Utwórz dane logowania → Klucz API</b>. Skopiuj klucz (zaczyna się od „AIza”) i wklej tutaj.</li>
+    </ol><p class="hint">Klucz zostaje tylko na tym komputerze (nie trafia do zabieranego projektu). Darmowy limit wystarcza na tysiące sprawdzeń dziennie.</p></details>`;
+  const anchor = yt.querySelector('#ytTest')?.closest('.row'); if (anchor) anchor.after(d); else yt.append(d);
+  const k = d.querySelector('#ytaKey'); k.value = ytKey();
+  k.addEventListener('keydown', e => e.stopPropagation());
+  k.onchange = () => { LSG.set('ytApiKey', k.value.trim()); ytaStatus(); if (k.value.trim() && S.ytUrl) ytScanPlaylist(true); };
+  d.querySelector('#ytaGo').onclick = () => { LSG.set('ytApiKey', k.value.trim()); ytScanPlaylist(true); };
+  d.querySelector('#ytaEd').onclick = () => openMixEditor();
+  $('#sYT')?.addEventListener('change', () => { ytaStatus(); if (ytScanStale()) ytScanPlaylist(false); });
+  ytaStatus(); if (ytScanStale()) setTimeout(() => { if (S.musicSource === 'youtube') ytScanPlaylist(false); }, 4000);
+})();
 // start
 Hist.last = JSON.stringify(O);
 bindSettings();

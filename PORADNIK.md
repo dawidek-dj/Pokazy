@@ -122,3 +122,6 @@ Budowanie na GitHubie samo sprawdza układ plików i przy błędzie wyświetla p
   zapisaną obok (`.cue`, `.txt` o tej samej nazwie). „Teraz gra” i pilot pokazują wtedy bieżący utwór, a „następny utwór”
   przeskakuje w obrębie pliku. Gdy pliku z listą nie ma: **Muzyka → 📀 Utwory w składance** — wklej listę („0:00 Wykonawca – Tytuł”)
   albo słuchaj i klikaj **⏱ Nowy utwór od teraz** (Ctrl+Enter). Działa też dla filmu z YouTube (wklej listę z opisu).
+- **Składanki na playliście YouTube — automatycznie:** Muzyka → YouTube → **📀 Spisy utworów w składankach**. Wklej darmowy
+  klucz API YouTube (instrukcja w tym samym miejscu). Program sprawdzi opisy filmów z playlisty i przy składankach zapamięta
+  spis utworów; zwykłe utwory zostają bez zmian. Sprawdź playlistę przed imprezą, gdy jest internet — spisy zostają zapisane.
