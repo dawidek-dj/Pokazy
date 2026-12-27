@@ -125,3 +125,8 @@ Budowanie na GitHubie samo sprawdza układ plików i przy błędzie wyświetla p
 - **Składanki na playliście YouTube — automatycznie:** Muzyka → YouTube → **📀 Spisy utworów w składankach**. Wklej darmowy
   klucz API YouTube (instrukcja w tym samym miejscu). Program sprawdzi opisy filmów z playlisty i przy składankach zapamięta
   spis utworów; zwykłe utwory zostają bez zmian. Sprawdź playlistę przed imprezą, gdy jest internet — spisy zostają zapisane.
+- **Opóźnienie tytułu w składance:** Muzyka → **📀 Składanki: tytuły i rozpoznawanie awaryjne** → „Tytuł następnego utworu
+  pokazuj … s po czasie ze spisu” (domyślnie 5 s). „Następny utwór” zmienia tytuł od razu.
+- **Rozpoznawanie awaryjne przez internet (AudD):** w tym samym miejscu wklej klucz z dashboard.audd.io (300 rozpoznań gratis,
+  potem ok. 5 $ / 1000). Gdy w pokazie gra długi film lub plik (od 10 min) bez spisu, program co utwór wysyła 12-sekundowy
+  fragment i pokazuje tytuł. Rozpoznane utwory możesz zapisać jako spis w „📀 Utwory w składance”.

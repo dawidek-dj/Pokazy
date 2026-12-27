@@ -213,25 +213,34 @@ function mixState() {
   try {
     if (S.musicSource === 'files' && Music.audio && Music.audio.src) {
       const f = Music.files[Music.order[Music.idx]]; if (!f || !f.fullPath) return null;
-      const r = MIX.ch.get(f.fullPath); if (!r || r.chapters.length < 2) return null;
-      return { ch: r.chapters, t: Music.audio.currentTime || 0, key: 'f:' + f.fullPath, seek: x => { Music.audio.currentTime = x; } };
+      const r = MIX.ch.get(f.fullPath), key = 'f:' + f.fullPath;
+      const ch = r && r.chapters.length >= 2 ? r.chapters : mixLearned(key); if (!ch) return null;
+      return { ch, t: Music.audio.currentTime || 0, key, seek: x => { Music.audio.currentTime = x; } };
     }
     if (S.musicSource === 'youtube' && YTP.ready && YTP.player && YTP.player.getVideoData) {
-      const d = YTP.player.getVideoData() || {}, txt = d.video_id && (S.ytTracks || {})[d.video_id]; if (!txt) return null;
-      const ch = mixParse(txt); if (ch.length < 2) return null;
-      return { ch, t: YTP.player.getCurrentTime() || 0, key: 'y:' + d.video_id, seek: x => YTP.player.seekTo(x, true) };
+      const d = YTP.player.getVideoData() || {}; if (!d.video_id) return null;
+      const txt = (S.ytTracks || {})[d.video_id], key = 'y:' + d.video_id;
+      let ch = txt ? mixParse(txt) : []; if (ch.length < 2) ch = mixLearned(key); if (!ch) return null;
+      return { ch, t: YTP.player.getCurrentTime() || 0, key, seek: x => YTP.player.seekTo(x, true) };
     }
   } catch { }
   return null;
 }
-const mixIdx = (ch, t) => { let i = 0; for (let k = 0; k < ch.length; k++) if (ch[k].t <= t + 0.3) i = k; return i; };
+// tytuł zmienia się kilka sekund po czasie z listy (utwory w składankach często zaczynają się odrobinę później)
+const mixDelay = () => S.mixDelay == null ? 5 : Math.max(0, Math.min(30, +S.mixDelay || 0));
+function mixIdx(ch, t, key) {
+  const d = mixDelay(); let i = -1;
+  for (let k = 0; k < ch.length; k++) if (ch[k].t + (k && !ch.learned ? d : 0) <= t + 0.3) i = k;
+  const j = MIX.jump; if (j && j.key === key && t < j.until && t >= ch[j.i].t - 1) i = Math.max(i, j.i);   // po „następny” — od razu nowy tytuł
+  return i;
+}
 // „Teraz gra” zawsze z bieżącego utworu składanki
 const songChanged50 = songChanged;
-songChanged = function (...a) { const st = mixState(); if (st) Music.title = st.ch[mixIdx(st.ch, st.t)].title; return songChanged50.apply(this, a); };
+songChanged = function (...a) { const st = mixState(), i = st ? mixIdx(st.ch, st.t, st.key) : -1; if (i >= 0) Music.title = st.ch[i].title; return songChanged50.apply(this, a); };
 heartbeat(() => {
   const st = mixState(); if (!st) { MIX.key = ''; return; }
-  const i = mixIdx(st.ch, st.t), k = st.key + '#' + i; if (k === MIX.key) return;
-  MIX.key = k;
+  const i = mixIdx(st.ch, st.t, st.key), k = st.key + '#' + i; if (k === MIX.key) return;
+  MIX.key = k; if (i < 0) return;
   if (Music.title !== st.ch[i].title) { Music.title = st.ch[i].title; songChanged(); try { updHud(); Remote.push(); } catch { } }
 });
 const playFile50 = Music.playFile;
@@ -244,12 +253,12 @@ Music.playFile = function (...a) {
 const mNext50 = Music.next, mPrev50 = Music.prev;
 Music.next = function (...a) {
   const st = mixState();
-  if (st) { const i = mixIdx(st.ch, st.t); if (i < st.ch.length - 1) { st.seek(st.ch[i + 1].t + 0.05); MIX.key = ''; return; } }
+  if (st) { const i = mixIdx(st.ch, st.t, st.key); if (i < st.ch.length - 1 && (!st.ch.learned || i >= 0)) { const n = i + 1; st.seek(st.ch[n].t + 0.05); MIX.jump = { key: st.key, i: n, until: st.ch[n].t + mixDelay() + 2 }; MIX.key = ''; return; } }
   return mNext50.apply(this, a);
 };
 Music.prev = function (...a) {
   const st = mixState();
-  if (st) { const i = mixIdx(st.ch, st.t); if (st.t - st.ch[i].t > 5) { st.seek(st.ch[i].t + 0.05); MIX.key = ''; return; } if (i > 0) { st.seek(st.ch[i - 1].t + 0.05); MIX.key = ''; return; } }
+  if (st) { const i = mixIdx(st.ch, st.t, st.key); if (i >= 0) { const go = n => { st.seek(st.ch[n].t + 0.05); MIX.jump = { key: st.key, i: n, until: st.ch[n].t + mixDelay() + 2 }; MIX.key = ''; }; if (st.t - st.ch[i].t > mixDelay() + 5) { go(i); return; } if (i > 0) { go(i - 1); return; } } }
   return mPrev50.apply(this, a);
 };
 // po wczytaniu folderu: w tle sprawdź, które pliki są składankami
@@ -312,14 +321,16 @@ async function openMixEditor(prefPath) {
     if (sel.value.startsWith('y:')) {
       const id = sel.value.slice(2), mt = (S.ytMeta || {})[id] || {};
       T = { y: id }; au.hidden = true; au.removeAttribute('src');
-      tx.value = (S.ytTracks || {})[id] || '';
+      const lr = mixLearned('y:' + id);
+      tx.value = (S.ytTracks || {})[id] || (lr ? mixText(lr) + '\n' : '');
       stEl.textContent = tx.value ? (mt.src === 'auto' ? '✓ Spis pobrany automatycznie z opisu filmu. Możesz go poprawić.' : 'Lista zapisana w programie dla tego filmu.') : 'Dla filmów z YouTube wklej listę z opisu (rozwiń opis pod filmem i skopiuj linie z czasami). Czas „⏱” bierze z odtwarzanego filmu.';
     } else {
       const f = files[+sel.value.slice(1)]; T = { f }; au.hidden = false; au.src = fileURL(f);
       stEl.textContent = 'Sprawdzam…';
       const r = await mixLoad(f, true);
-      tx.value = r && r.chapters.length ? mixText(r.chapters) : '';
-      stEl.textContent = !r || !r.chapters.length ? 'Brak listy utworów — to zwykły pojedynczy utwór albo składanka bez rozdziałów. Wklej listę albo zaznaczaj czasy przyciskiem ⏱ podczas słuchania.'
+      const lr = mixLearned('f:' + f.fullPath);
+      tx.value = r && r.chapters.length ? mixText(r.chapters) : lr ? mixText(lr) : '';
+      stEl.textContent = (!r || !r.chapters.length) && lr ? `🔍 ${pl(lr.length, 'utwór rozpoznany', 'utwory rozpoznane', 'utworów rozpoznanych')} automatycznie podczas odtwarzania — zapisz, żeby zachować jako listę.` : !r || !r.chapters.length ? 'Brak listy utworów — to zwykły pojedynczy utwór albo składanka bez rozdziałów. Wklej listę albo zaznaczaj czasy przyciskiem ⏱ podczas słuchania.'
         : r.src === 'rozdziały w pliku' ? `✓ ${pl(r.chapters.length, 'utwór', 'utwory', 'utworów')} z rozdziałów zapisanych w pliku. Poprawki zapiszę obok jako „.tracklist.txt”.`
         : `✓ ${pl(r.chapters.length, 'utwór', 'utwory', 'utworów')} z pliku „${r.file}”.`;
     }
@@ -475,6 +486,139 @@ startShow = async function (...a) { if (S.musicSource === 'youtube' && ytScanSta
   d.querySelector('#ytaEd').onclick = () => openMixEditor();
   $('#sYT')?.addEventListener('change', () => { ytaStatus(); if (ytScanStale()) ytScanPlaylist(false); });
   ytaStatus(); if (ytScanStale()) setTimeout(() => { if (S.musicSource === 'youtube') ytScanPlaylist(false); }, 4000);
+})();
+
+/* =========================================================
+   Rozpoznawanie awaryjne przez internet (AudD) — gdy gra długi film / plik bez spisu utworów.
+   Plik: fragment 12 s wycinany z pliku (od razu, bez czekania). YouTube: 12 s nagrania dźwięku z okna programu
+   (głośniki grają dalej). Serwis zwraca też miejsce w utworze → program wylicza początek utworu i jego koniec,
+   więc zwykle wystarcza jedno rozpoznanie na utwór. Rozpoznane utwory składają się w listę (można ją zapisać).
+   ========================================================= */
+const REC = { busy: false, last: 0, next: {}, dead: '', cap: null };
+const auddTok = () => String(LSG.get('auddToken', '') || '').trim();
+function mixLearned(key) {
+  const L = (S.mixLearn || {})[key]; if (!L || !L.length) return null;
+  const ch = L.slice().sort((a, b) => a.t - b.t).map(x => ({ t: x.t, title: x.title, end: x.end || 0 })); ch.learned = true; return ch;
+}
+function recItem() {
+  try {
+    if (S.musicSource === 'files' && Music.audio && Music.audio.src && !Music.audio.paused) {
+      const f = Music.files[Music.order[Music.idx]]; if (!f || !f.fullPath) return null;
+      const r = MIX.ch.get(f.fullPath);
+      return { key: 'f:' + f.fullPath, f, t: Music.audio.currentTime || 0, dur: Music.audio.duration || 0, listed: !!(r && r.chapters.length >= 2) };
+    }
+    if (S.musicSource === 'youtube' && YTP.ready && YTP.player && YTP.player.getPlayerState && YTP.player.getPlayerState() === 1) {
+      const d = YTP.player.getVideoData() || {}; if (!d.video_id) return null;
+      return { key: 'y:' + d.video_id, t: YTP.player.getCurrentTime() || 0, dur: YTP.player.getDuration() || 0, listed: mixParse((S.ytTracks || {})[d.video_id] || '').length >= 2 };
+    }
+  } catch { }
+  return null;
+}
+async function recCapture(sec) {   // nagranie dźwięku programu (bez wyciszania głośników)
+  const st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  st.getVideoTracks().forEach(t => t.stop());
+  const tr = st.getAudioTracks()[0]; if (!tr) throw new Error('brak dźwięku');
+  try {
+    const rec = new MediaRecorder(new MediaStream([tr]), { mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '' , audioBitsPerSecond: 128000 });
+    const parts = []; rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+    const done = new Promise(r => { rec.onstop = r; });
+    rec.start(); await new Promise(r => setTimeout(r, sec * 1000)); rec.stop(); await done;
+    return new Blob(parts, { type: 'audio/webm' });
+  } finally { tr.stop(); }
+}
+async function recognizeNow(it, manual) {
+  if (REC.busy) return null;
+  const tok = auddTok(); if (!tok) { if (manual) toast('Najpierw wklej klucz AudD (Muzyka → Rozpoznawanie awaryjne).'); return null; }
+  it = it || recItem(); if (!it) { if (manual) toast('Włącz muzykę — rozpoznaję to, co aktualnie gra.'); return null; }
+  REC.busy = true; REC.last = Date.now(); recStatus('🔍 Rozpoznaję…');
+  let r, clipStart;
+  try {
+    if (it.f) {
+      clipStart = it.t + 1;
+      r = await (await fetch(nurl('recognize', it.f.fullPath) + `&start=${clipStart.toFixed(2)}&dur=12`, { method: 'POST', headers: { 'x-audd': tok } })).json();
+    } else {
+      clipStart = it.t;
+      const blob = await recCapture(12);
+      r = await (await fetch(`/native/recognize?t=${NATIVE.token}`, { method: 'POST', headers: { 'x-audd': tok }, body: blob })).json();
+    }
+  } catch (e) { r = { ok: false, net: true, err: 'Nie udało się nagrać ani wysłać fragmentu.' }; }
+  finally { REC.busy = false; }
+  LSG.set('auddUsed', (+LSG.get('auddUsed', 0) || 0) + (r && (r.ok || r.code === 900 || r.code === 901) ? 1 : 0));
+  if (!r || !r.ok) {
+    if (r && (r.code === 900 || r.code === 901)) { REC.dead = tok; toast('🔍 ' + r.err, 8000); }
+    REC.next[it.key] = Date.now() + (r && r.net ? 60e3 : 45e3);
+    recStatus('⚠ ' + ((r && r.err) || 'Błąd rozpoznawania.')); if (manual) toast('🔍 ' + ((r && r.err) || 'Błąd rozpoznawania.'));
+    return null;
+  }
+  const all = { ...(S.mixLearn || {}) }, L = (all[it.key] || []).slice();
+  if (!r.found) {
+    const cur = L.filter(x => x.t <= it.t).sort((a, b) => b.t - a.t)[0]; if (cur) cur.chk = it.t;
+    REC.next[it.key] = Date.now() + 40e3;
+    all[it.key] = L; S.mixLearn = all; saveS();
+    recStatus('🔍 Nie rozpoznano (przejście między utworami albo nagranie spoza bazy) — spróbuję za chwilę.');
+    if (manual) toast('🔍 Nie rozpoznano tego fragmentu — spróbuj za kilkanaście sekund.');
+    return { found: false };
+  }
+  const title = r.artist && r.title ? `${r.artist} – ${r.title}` : r.title || r.artist;
+  let start = Math.max(0, clipStart - (r.timecode || 0)); if (start > clipStart) start = clipStart;
+  const end = r.dur > 15 ? start + r.dur : 0;
+  const same = L.find(x => x.title === title && Math.abs(x.t - start) < 30);
+  if (same) { same.t = Math.min(same.t, start); same.end = end || same.end; same.chk = it.t; }
+  else {
+    for (let k = L.length - 1; k >= 0; k--) if (Math.abs(L[k].t - start) < 8) L.splice(k, 1);
+    L.push({ t: Math.round(start * 10) / 10, title, end: end ? Math.round(end) : 0, chk: it.t });
+  }
+  L.sort((a, b) => a.t - b.t); all[it.key] = L; S.mixLearn = all; saveS();
+  MIX.key = ''; REC.next[it.key] = 0;
+  recStatus(`🔍 Rozpoznano: ${title}`);
+  if (manual) toast(`🔍 ${title}`, 5000);
+  return { found: true, title, start, end };
+}
+// automatycznie: tylko w trakcie pokazu, tylko długie nagrania (≥ 10 min) bez spisu utworów
+heartbeat(() => {
+  if (!Show.on || REC.busy || S.recAuto === false) return;
+  const tok = auddTok(); if (!tok || REC.dead === tok || Date.now() - REC.last < 20000) return;
+  const it = recItem(); if (!it || it.listed || it.dur < 600) return;
+  const pv = REC.pos, now = Date.now(); REC.pos = { key: it.key, t: it.t, at: now };
+  const seeked = pv && pv.key === it.key && Math.abs(it.t - (pv.t + (now - pv.at) / 1000)) > 10;   // przewinięcie → sprawdź od nowa
+  if (seeked) REC.next[it.key] = 0;
+  if (Date.now() < (REC.next[it.key] || 0)) return;
+  const L = ((S.mixLearn || {})[it.key] || []).slice().sort((a, b) => a.t - b.t);
+  const cur = L.filter(x => x.t <= it.t + 1).pop(), nxt = L.find(x => x.t > it.t + 1);
+  if (nxt && nxt.t - it.t < 40) return;                              // następny już znany i zaraz się zacznie
+  const need = !cur || (cur.end ? it.t > cur.end + 3 : (seeked && it.t - Math.max(cur.chk || 0, cur.t) > 20) || it.t - Math.max(cur.chk || 0, cur.t) > 120);
+  if (!need || (cur && cur.end && it.t <= cur.end + 3)) return;
+  if (it.f && it.dur && it.t > it.dur - 14) return;
+  recognizeNow(it, false);
+});
+function recStatus(msg) {
+  const el = $('#recSt'); if (!el) return;
+  const used = +LSG.get('auddUsed', 0) || 0;
+  el.textContent = msg || (!auddTok() ? 'Bez klucza rozpoznawanie jest wyłączone.' : `Gotowe. Wykorzystane rozpoznania na tym komputerze: ${used}${used < 300 ? ` (darmowych zostało ok. ${300 - used})` : ''}.`);
+}
+(() => {
+  const yt = $('#mYT'); if (!yt) return;
+  const d = document.createElement('details'); d.className = 'ytkey'; d.id = 'recBox';
+  d.innerHTML = `<summary>📀 Składanki: tytuły i rozpoznawanie awaryjne</summary>
+    <label class="field"><span>Tytuł następnego utworu pokazuj</span><span class="row" style="gap:6px;align-items:center"><input type="number" id="mixDel" min="0" max="30" step="1" style="width:70px"> <span class="hint">s po czasie ze spisu (utwory w składankach często zaczynają się odrobinę później)</span></span></label>
+    <hr style="border:0;border-top:1px solid var(--line);margin:10px 0">
+    <p class="hint"><b>Rozpoznawanie przez internet</b> — gdy gra długi film lub plik (od 10 min) bez spisu utworów, program co utwór wysyła 12-sekundowy fragment do serwisu <b>AudD</b> i pokazuje rozpoznany tytuł. Zwykle wystarcza jedno rozpoznanie na utwór. Rozpoznane utwory składają się w spis, który możesz zapisać w „📀 Utwory w składance”.</p>
+    <label class="field"><span>Klucz AudD (api_token)</span><input type="text" id="auddKey" placeholder="np. 3f9a…" autocomplete="off" spellcheck="false"></label>
+    <label class="chk"><input type="checkbox" id="recAuto"> <span>Rozpoznawaj automatycznie w trakcie pokazu</span></label>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn small" type="button" id="recNow">🔍 Rozpoznaj teraz</button></div>
+    <p class="hint" id="recSt"></p>
+    <details class="nettips"><summary>Jak zdobyć klucz i ile to kosztuje</summary><ol>
+      <li>Wejdź na <b>dashboard.audd.io</b> i załóż konto (e-mail lub Google).</li>
+      <li>Skopiuj <b>API token</b> z panelu i wklej tutaj.</li>
+    </ol><p class="hint">Na start 300 rozpoznań za darmo (bez karty) — to kilkanaście godzin składanek. Potem ok. 5 $ za 1000 rozpoznań. Do serwisu trafia tylko 12-sekundowy fragment dźwięku. Klucz zostaje na tym komputerze.</p></details>`;
+  const ytk = yt.parentNode.querySelector('.ytkey'); (yt.parentNode || yt).insertBefore(d, yt.nextSibling);
+  const del = d.querySelector('#mixDel'); del.value = mixDelay(); del.addEventListener('keydown', e => e.stopPropagation());
+  del.onchange = () => { S.mixDelay = Math.max(0, Math.min(30, Math.round(+del.value || 0))); del.value = S.mixDelay; saveS(); MIX.key = ''; };
+  const k = d.querySelector('#auddKey'); k.value = auddTok(); k.addEventListener('keydown', e => e.stopPropagation());
+  k.onchange = () => { LSG.set('auddToken', k.value.trim()); REC.dead = ''; recStatus(); };
+  const au = d.querySelector('#recAuto'); au.checked = S.recAuto !== false; au.onchange = () => { S.recAuto = au.checked; saveS(); };
+  d.querySelector('#recNow').onclick = () => { LSG.set('auddToken', k.value.trim()); REC.dead = ''; recognizeNow(null, true); };
+  recStatus();
 })();
 // start
 Hist.last = JSON.stringify(O);

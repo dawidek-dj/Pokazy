@@ -340,6 +340,24 @@ function createServer({ webDir, port = 8765, native = null, log = () => { }, til
         if (!fp || !inRoots(fp) || !fs.existsSync(fp)) return json(res, { ok: false, chapters: [] });
         return json(res, { ok: true, ...(await chaptersFor(fp, native)) });
       }
+      // rozpoznawanie utworu przez internet (AudD): fragment z pliku (ffmpeg) albo nagrany dźwięk programu (YouTube)
+      if (p === '/native/recognize' && req.method === 'POST') {
+        const token = String(req.headers['x-audd'] || '').trim(); if (!token) return json(res, { ok: false, err: 'Brak klucza rozpoznawania.' });
+        let audio = null, name = 'klip.webm';
+        if (fp) { if (!inRoots(fp) || !fs.existsSync(fp) || !native || !native.clip) return json(res, { ok: false, err: 'Nie mogę odczytać pliku.' }); audio = await native.clip(fp, +q.get('start') || 0, +q.get('dur') || 12); name = 'klip.mp3'; }
+        else audio = await readBody(req);
+        if (!audio || audio.length < 4000) return json(res, { ok: false, err: 'Brak dźwięku do rozpoznania.' });
+        try {
+          const fd = new FormData(); fd.append('api_token', token); fd.append('return', 'spotify,apple_music'); fd.append('file', new Blob([audio]), name);
+          const r = await fetch(process.env.POKAZY_AUDD_URL || 'https://api.audd.io/', { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
+          const j = await r.json();
+          if (j.status !== 'success') { const c = j.error && j.error.error_code; return json(res, { ok: false, code: c, err: c === 900 ? 'Klucz AudD jest nieprawidłowy.' : c === 901 ? 'Skończyły się rozpoznania na koncie AudD (darmowe 300 albo opłacony limit).' : (j.error && j.error.error_message) || 'Błąd serwisu rozpoznawania.' }); }
+          const x = j.result; if (!x) return json(res, { ok: true, found: false });
+          const tc = String(x.timecode || '').split(':').map(Number), timecode = tc.length === 3 ? tc[0] * 3600 + tc[1] * 60 + tc[2] : tc.length === 2 ? tc[0] * 60 + tc[1] : 0;
+          const dur = (x.spotify && +x.spotify.duration_ms / 1000) || (x.apple_music && +x.apple_music.durationInMillis / 1000) || 0;
+          return json(res, { ok: true, found: true, artist: String(x.artist || ''), title: String(x.title || ''), timecode: isFinite(timecode) ? timecode : 0, dur: isFinite(dur) ? dur : 0 });
+        } catch (e) { return json(res, { ok: false, net: true, err: 'Brak połączenia z serwisem rozpoznawania.' }); }
+      }
       // lista utworów składanki zapisana obok pliku: „nazwa.tracklist.txt” (czytają ją też inne programy jako zwykły tekst)
       if (p === '/native/savetracks' && req.method === 'POST') {
         const d = JSON.parse((await readBody(req)).toString('utf8') || '{}'), mp = String(d.path || '');

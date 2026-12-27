@@ -342,6 +342,12 @@ Set-Content -LiteralPath '${psq(done)}' -Value ($(if ($ok) { 'OK' } else { 'FAIL
     }
     return out.map((c, i) => ({ t: Math.round(c.s * (c.tb || 1 / 1000) * 100) / 100, title: c.title || `Utwór ${i + 1}` }));
   };
-  return { chapters, trash, netcheck, netfix, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
+  // krótki fragment dźwięku (do rozpoznania utworu) — MP3 mono
+  const clip = async (p, start, dur) => {
+    const f = path.join(os.tmpdir(), `pokazy-klip-${process.pid}-${Date.now()}.mp3`);
+    const r = await run(['-hide_banner', '-nostdin', '-y', '-ss', String(Math.max(0, +start || 0)), '-t', String(Math.min(20, Math.max(4, +dur || 12))), '-i', p, '-vn', '-ac', '1', '-ar', '44100', '-b:a', '128k', f]);
+    try { return r.code === 0 ? await fsp.readFile(f) : null; } catch { return null; } finally { fsp.unlink(f).catch(() => { }); }
+  };
+  return { chapters, clip, trash, netcheck, netfix, analyze, ensureDisp, slideThumb, cacheFilesOf, cacheDir, exif, strip, highlights, loudness, cacheFile, probe, preparedPath, prepEnqueue, prepStatus, encoders, scan, shutdown, IMG, VID, AUD };
 }
 module.exports = { createNative };
